@@ -183,8 +183,8 @@ Alur dibuat bertahap (wizard) agar setiap layar pendek dan pemain tidak perlu me
 
 - **Kekasih (Cupid):** pasangan kekasih tahu satu sama lain. Jika pasangan terdiri dari dua orang beda tim, mereka menang hanya bila keduanya jadi yang terakhir hidup (di luar kondisi menang timnya).
 - **Peran saat mati (dapat diatur):** secara default peran pemain yang mati diumumkan; host/pengaturan awal dapat mengaktifkan **Sembunyikan Peran yang Mati** agar peran tetap rahasia hingga permainan berakhir.
-- **Timer default:** diskusi 1 menit (60 detik) dan voting 45 detik (dapat disesuaikan).
-- **Voting seri:** tidak ada yang dieksekusi. Jika Kepala Desa ada, suaranya jadi penentu.
+- **Timer disetel di awal & anti-skip:** durasi diskusi (default 1 menit / 60 detik), malam (default 45 detik), voting (default 45 detik), dan penentuan seri Kepala Desa (default 30 detik) diatur di awal sebelum permainan dimulai dan tidak dapat di-skip sepihak oleh host saat fase sedang berjalan (fase malam/voting hanya berakhir lebih cepat secara otomatis jika semua pemain yang diharapkan sudah mengunci pilihan).
+- **Voting seri & fase penentuan Kepala Desa:** jika tidak ada Kepala Desa yang hidup, voting seri berarti tidak ada eksekusi. Jika Kepala Desa masih hidup, permainan masuk ke fase khusus **Keputusan Kepala Desa** dengan timer khusus (default 30 detik) di mana Kepala Desa memilih satu dari kandidat yang seri untuk dieksekusi (atau membebaskan semua / otomatis bebas jika waktu habis).
 - **Penyihir dan Dokter:** ramuan penyembuh dan perlindungan Dokter tidak menumpuk (korban yang sudah dilindungi tidak butuh ramuan). Racun Penyihir tidak bisa dicegah Dokter.
 - **Peran dengan syarat satu kali (Alfa, Penyihir):** status pemakaian disimpan, bukan diingat pemain.
 

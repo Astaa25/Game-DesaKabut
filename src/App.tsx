@@ -20,6 +20,7 @@ import {
   advanceToNextNight,
   createInitialGameState,
   resolveHunterShot,
+  resolveKepalaDesaTieBreak,
   resolveNight,
   resolveVoting,
   shuffleArray,
@@ -103,6 +104,8 @@ export const App: React.FC = () => {
   const [humanNarrator, setHumanNarrator] = useState(false);
   const [fastMode, setFastMode] = useState(false);
   const [hideDeadRoles, setHideDeadRoles] = useState(false);
+  const [discussionSeconds, setDiscussionSeconds] = useState(60);
+  const [votingSeconds, setVotingSeconds] = useState(45);
   const [voiceProfile, setVoiceProfile] = useState<VoiceProfile>(() => narrator.getProfile());
   const [browserVoiceURI, setBrowserVoiceURI] = useState<string>(() =>
     narrator.getBrowserVoiceURI()
@@ -312,17 +315,26 @@ export const App: React.FC = () => {
       },
       900,
       () => {
-        const res = resolveVoting(
-          gameState,
-          summary.votesByTarget,
-          summary.kepalaDesaChoiceId
-        );
+        // Pass null for kepalaDesaChoiceId so ties with an alive Kepala Desa open the dedicated tie-break screen!
+        const res = resolveVoting(gameState, summary.votesByTarget, null);
         setGameState(res.nextState);
         setVoteSummary(summary);
         setVoteResult(res);
         setPendingHunterId(res.pendingHunterId);
       }
     );
+  };
+
+  const handleKepalaDesaTieBreak = (chosenPlayerId: string | null) => {
+    if (!gameState || !voteResult) return;
+    const res = resolveKepalaDesaTieBreak(
+      gameState,
+      chosenPlayerId,
+      voteResult.tiedCandidateIds
+    );
+    setGameState(res.nextState);
+    setVoteResult(res);
+    setPendingHunterId(res.pendingHunterId);
   };
 
   const handleVotingHunterShot = (hunterId: string, targetId: string) => {
@@ -498,8 +510,12 @@ export const App: React.FC = () => {
             humanNarrator={humanNarrator}
             fastMode={fastMode}
             hideDeadRoles={hideDeadRoles}
+            discussionSeconds={discussionSeconds}
+            votingSeconds={votingSeconds}
             voiceProfile={voiceProfile}
             onChangeCount={handleChangeCount}
+            onChangeDiscussionSeconds={setDiscussionSeconds}
+            onChangeVotingSeconds={setVotingSeconds}
             onToggleHumanNarrator={() => setHumanNarrator((v) => !v)}
             onToggleFastMode={() => setFastMode((v) => !v)}
             onToggleHideDeadRoles={() => setHideDeadRoles((v) => !v)}
@@ -589,9 +605,12 @@ export const App: React.FC = () => {
             humanNarrator={humanNarrator}
             fastMode={fastMode}
             hideDeadRoles={hideDeadRoles}
+            discussionSeconds={discussionSeconds}
+            votingSeconds={votingSeconds}
             voiceProfile={voiceProfile}
             browserVoiceURI={browserVoiceURI}
             onSubmitVote={handleSubmitVote}
+            onKepalaDesaTieBreak={handleKepalaDesaTieBreak}
             onHunterShoot={handleVotingHunterShot}
             onNextNight={handleAdvanceToNextNight}
             onGoToEnd={() => setScreen('end')}

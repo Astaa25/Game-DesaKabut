@@ -28,6 +28,7 @@ import {
   getWerewolfTargetCount,
   inspectAsPeramal,
   resolveHunterShot,
+  resolveKepalaDesaTieBreak,
   resolveNight,
   resolveVoting,
   shuffleArray,
@@ -40,6 +41,7 @@ import type {
   OnlineRoomStatus,
   OnlineRoomView,
   OnlineTakenCardSlot,
+  OnlineTieBreakPublic,
   OnlineVoiceMode,
   OnlineVotePublic,
   OnlineWolfChatMessage,
@@ -399,7 +401,9 @@ async function finalizeNight(db: DbWriter, room: RoomDoc): Promise<void> {
     status: 'morning',
     gameStateJson: JSON.stringify(res.nextState),
     publicMorningSummary: summary,
-    phaseEndsAt: now + discussionSeconds * 1000,
+    // Pause discussion countdown while a dead Pemburu is still aiming (or if game already ended)
+    phaseEndsAt:
+      pendingHunter || res.nextState.winner ? undefined : now + discussionSeconds * 1000,
     lastActivityAt: now,
   });
 }
@@ -422,7 +426,6 @@ async function finalizeVoting(db: DbWriter, room: RoomDoc): Promise<void> {
   }
 
   const votesByTarget: Record<string, number> = {};
-  let kepalaDesaChoiceId: string | null = null;
   let abstainCount = 0;
 
   for (const b of ballots) {
@@ -438,18 +441,10 @@ async function finalizeVoting(db: DbWriter, room: RoomDoc): Promise<void> {
 
     const weight = voter.role === 'kepala_desa' ? 2 : 1;
     votesByTarget[targetId] = (votesByTarget[targetId] ?? 0) + weight;
-    if (voter.role === 'kepala_desa') {
-      kepalaDesaChoiceId = targetId;
-    }
   }
 
-  const res = resolveVoting(state, votesByTarget, kepalaDesaChoiceId);
-  const executed = res.executedPlayerId
-    ? res.nextState.players.find((p) => p.id === res.executedPlayerId) ?? null
-    : null;
-  const pendingHunter = res.pendingHunterId
-    ? res.nextState.players.find((p) => p.id === res.pendingHunterId) ?? null
-    : null;
+  // Pass null for kepalaDesaChoiceId so any tie with an alive Kepala Desa opens the dedicated tie-break phase!
+  const res = resolveVoting(state, votesByTarget, null);
 
   const leaderboard = Object.entries(votesByTarget)
     .filter(([, count]) => count > 0)
@@ -458,6 +453,48 @@ async function finalizeVoting(db: DbWriter, room: RoomDoc): Promise<void> {
       return { playerId, name: p?.name ?? playerId, votes };
     })
     .sort((a, b) => b.votes - a.votes);
+
+  if (res.needsKepalaDesaTieBreak) {
+    const kepala = res.nextState.players.find((p) => p.alive && p.role === 'kepala_desa');
+    if (kepala) {
+      const tiedCandidates = res.tiedCandidateIds.map((tid) => {
+        const p = res.nextState.players.find((pl) => pl.id === tid);
+        return {
+          playerId: tid,
+          name: p?.name ?? tid,
+          votes: votesByTarget[tid] ?? 0,
+        };
+      });
+
+      const tieBreakData: OnlineTieBreakPublic = {
+        round: state.round,
+        kepalaDesaPlayerId: kepala.id,
+        kepalaDesaName: kepala.name,
+        tiedCandidates,
+        leaderboard,
+        abstainCount,
+        totalVoters: ballots.length,
+      };
+
+      const now = Date.now();
+      const tieSec = Number(room.tieBreakSeconds) || 30;
+      await db.patch(room._id, {
+        status: 'tiebreak',
+        tieBreakData,
+        publicVoteSummary: undefined,
+        phaseEndsAt: now + tieSec * 1000,
+        lastActivityAt: now,
+      });
+      return;
+    }
+  }
+
+  const executed = res.executedPlayerId
+    ? res.nextState.players.find((p) => p.id === res.executedPlayerId) ?? null
+    : null;
+  const pendingHunter = res.pendingHunterId
+    ? res.nextState.players.find((p) => p.id === res.pendingHunterId) ?? null
+    : null;
 
   const summary: OnlineVotePublic = {
     round: state.round,
@@ -478,6 +515,7 @@ async function finalizeVoting(db: DbWriter, room: RoomDoc): Promise<void> {
     status: 'vote_result',
     gameStateJson: JSON.stringify(res.nextState),
     publicVoteSummary: summary,
+    tieBreakData: undefined,
     phaseEndsAt: undefined,
     lastActivityAt: Date.now(),
   });
@@ -515,6 +553,7 @@ export const createRoom = mutation({
       discussionSeconds: 60,
       nightActionSeconds: 45,
       votingSeconds: 45,
+      tieBreakSeconds: 30,
       remainingDeck: [],
       lastActivityAt: now,
     });
@@ -749,6 +788,7 @@ export const updateLobbySettings = mutation({
     discussionSeconds: v.optional(v.number()),
     nightActionSeconds: v.optional(v.number()),
     votingSeconds: v.optional(v.number()),
+    tieBreakSeconds: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const room = await getRoomByCode(ctx.db, args.code);
@@ -781,6 +821,9 @@ export const updateLobbySettings = mutation({
     }
     if (args.votingSeconds) {
       patch.votingSeconds = Math.min(180, Math.max(20, args.votingSeconds));
+    }
+    if (args.tieBreakSeconds) {
+      patch.tieBreakSeconds = Math.min(60, Math.max(15, args.tieBreakSeconds));
     }
 
     await ctx.db.patch(room._id, patch);
@@ -1053,9 +1096,10 @@ export const resolveNightPhase = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'night') return;
 
-    const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : false;
-    if (room.hostSessionId !== args.sessionId && !timerExpired) {
-      throw new Error('Menunggu semua peran selesai atau batas waktu habis.');
+    // Anti-skip: nobody (including host) can force-skip night before timer expires!
+    const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : true;
+    if (!timerExpired) {
+      throw new Error('Tidak dapat melewati waktu malam sebelum semua peran selesai atau timer habis.');
     }
 
     await finalizeNight(ctx.db, room);
@@ -1103,6 +1147,13 @@ export const submitHunterShot = mutation({
         pendingHunterPlayerId: nextHunter?.id ?? null,
         pendingHunterName: nextHunter?.name ?? null,
       };
+      // Once all morning hunter shots finish (and nobody won yet), start the full discussion timer
+      if (!nextHunter && !res.nextState.winner) {
+        const discussionSeconds = Number(room.discussionSeconds) || 60;
+        patch.phaseEndsAt = Date.now() + discussionSeconds * 1000;
+      } else {
+        patch.phaseEndsAt = undefined;
+      }
     }
 
     if (room.status === 'vote_result' && room.publicVoteSummary) {
@@ -1127,9 +1178,6 @@ export const startVoting = mutation({
   handler: async (ctx, args) => {
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'morning') return;
-    if (room.hostSessionId !== args.sessionId) {
-      throw new Error('Hanya host yang dapat membuka sesi voting.');
-    }
 
     const state = parseGameState(room);
     if (!state) return;
@@ -1138,6 +1186,9 @@ export const startVoting = mutation({
     }
 
     if (state.winner) {
+      if (room.hostSessionId !== args.sessionId) {
+        throw new Error('Menunggu host membuka layar pemenang.');
+      }
       await ctx.db.patch(room._id, {
         status: 'ended',
         phaseEndsAt: undefined,
@@ -1146,11 +1197,18 @@ export const startVoting = mutation({
       return;
     }
 
+    // Anti-skip: discussion timer must finish before voting opens!
+    const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : true;
+    if (!timerExpired) {
+      throw new Error('Waktu diskusi masih berjalan. Tunggu sampai timer diskusi selesai!');
+    }
+
     const now = Date.now();
     const votingSeconds = Number(room.votingSeconds) || 45;
     await ctx.db.patch(room._id, {
       status: 'voting',
       publicVoteSummary: undefined,
+      tieBreakData: undefined,
       phaseEndsAt: now + votingSeconds * 1000,
       lastActivityAt: now,
     });
@@ -1238,12 +1296,73 @@ export const resolveVotePhase = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'voting') return;
 
-    const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : false;
-    if (room.hostSessionId !== args.sessionId && !timerExpired) {
-      throw new Error('Menunggu semua warga memilih atau waktu habis.');
+    // Anti-skip: nobody (including host) can cut off voting early before timer expires!
+    const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : true;
+    if (!timerExpired) {
+      throw new Error('Waktu voting masih berjalan. Tunggu sampai semua warga memilih atau timer habis.');
     }
 
     await finalizeVoting(ctx.db, room);
+  },
+});
+
+export const submitKepalaDesaTieBreak = mutation({
+  args: {
+    code: v.string(),
+    sessionId: v.string(),
+    chosenPlayerId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoomByCode(ctx.db, args.code);
+    if (!room || room.status !== 'tiebreak') return;
+
+    const state = parseGameState(room);
+    const tieData = room.tieBreakData as OnlineTieBreakPublic | undefined;
+    if (!state || !tieData) return;
+
+    const players = await getRoomPlayers(ctx.db, room._id);
+    const meRow = players.find((p) => p.sessionId === args.sessionId);
+    const isKepalaDesa = meRow?.playerEngineId === tieData.kepalaDesaPlayerId;
+    const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : false;
+
+    if (!isKepalaDesa && !timerExpired) {
+      throw new Error('Hanya Kepala Desa yang dapat menentukan hasil seri ini.');
+    }
+
+    const tiedIds = tieData.tiedCandidates.map((c) => c.playerId);
+    const finalPick = isKepalaDesa ? args.chosenPlayerId ?? null : null;
+    const res = resolveKepalaDesaTieBreak(state, finalPick, tiedIds);
+
+    const executed = res.executedPlayerId
+      ? res.nextState.players.find((p) => p.id === res.executedPlayerId) ?? null
+      : null;
+    const pendingHunter = res.pendingHunterId
+      ? res.nextState.players.find((p) => p.id === res.pendingHunterId) ?? null
+      : null;
+
+    const summary: OnlineVotePublic = {
+      round: state.round,
+      executedPlayerId: executed?.id ?? null,
+      executedName: executed?.name ?? null,
+      executedRole: executed?.role ?? null,
+      isTie: res.isTie,
+      decidedByKepalaDesa: res.decidedByKepalaDesa,
+      deaths: res.deaths,
+      leaderboard: tieData.leaderboard,
+      abstainCount: tieData.abstainCount,
+      totalVoters: tieData.totalVoters,
+      pendingHunterPlayerId: pendingHunter?.id ?? null,
+      pendingHunterName: pendingHunter?.name ?? null,
+    };
+
+    await ctx.db.patch(room._id, {
+      status: 'vote_result',
+      gameStateJson: JSON.stringify(res.nextState),
+      publicVoteSummary: summary,
+      tieBreakData: undefined,
+      phaseEndsAt: undefined,
+      lastActivityAt: Date.now(),
+    });
   },
 });
 
@@ -1343,6 +1462,7 @@ export const restartLobby = mutation({
       gameStateJson: undefined,
       publicMorningSummary: undefined,
       publicVoteSummary: undefined,
+      tieBreakData: undefined,
       phaseEndsAt: undefined,
       lastActivityAt: Date.now(),
     });
@@ -1588,6 +1708,15 @@ export const getRoomView = query({
           state.pendingHunterIds[0] === myEnginePlayer.id
       );
 
+      const tieData = (room.tieBreakData as OnlineTieBreakPublic | undefined) ?? null;
+      const mustDecideTieBreak = Boolean(
+        status === 'tiebreak' &&
+          tieData &&
+          myEnginePlayer &&
+          myEnginePlayer.alive &&
+          myEnginePlayer.id === tieData.kepalaDesaPlayerId
+      );
+
       me = {
         sessionId: args.sessionId,
         playerId: myEnginePlayer?.id ?? null,
@@ -1632,6 +1761,7 @@ export const getRoomView = query({
             : 'abstain'
           : null,
         mustShootAsHunter,
+        mustDecideTieBreak,
       };
     }
 
@@ -1669,6 +1799,7 @@ export const getRoomView = query({
       discussionSeconds: Number(room.discussionSeconds) || 60,
       nightActionSeconds: Number(room.nightActionSeconds) || 45,
       votingSeconds: Number(room.votingSeconds) || 45,
+      tieBreakSeconds: Number(room.tieBreakSeconds) || 30,
       phaseEndsAt: room.phaseEndsAt ? Number(room.phaseEndsAt) : null,
       serverNow: now,
       hostDisconnected,
@@ -1685,6 +1816,10 @@ export const getRoomView = query({
         totalAlive: aliveCount,
       },
       morningSummary: (room.publicMorningSummary as OnlineMorningPublic | null) ?? null,
+      tieBreakSummary:
+        status === 'tiebreak'
+          ? ((room.tieBreakData as OnlineTieBreakPublic | null) ?? null)
+          : null,
       voteSummary: sanitizedVoteSummary,
       winner: state?.winner ?? null,
       history: status === 'ended' && state ? state.history : [],

@@ -124,6 +124,7 @@ export const convexApi = {
         discussionSeconds?: number;
         nightActionSeconds?: number;
         votingSeconds?: number;
+        tieBreakSeconds?: number;
       },
       void
     >('rooms:updateLobbySettings'),
@@ -187,6 +188,12 @@ export const convexApi = {
       { code: string; sessionId: string },
       void
     >('rooms:resolveVotePhase'),
+
+    submitKepalaDesaTieBreak: makeFunctionReference<
+      'mutation',
+      { code: string; sessionId: string; chosenPlayerId?: string },
+      void
+    >('rooms:submitKepalaDesaTieBreak'),
 
     startNextNight: makeFunctionReference<
       'mutation',

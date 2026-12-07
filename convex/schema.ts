@@ -11,6 +11,7 @@ export default defineSchema({
       v.literal('night'),
       v.literal('morning'),
       v.literal('voting'),
+      v.literal('tiebreak'),
       v.literal('vote_result'),
       v.literal('ended')
     ),
@@ -25,6 +26,7 @@ export default defineSchema({
     discussionSeconds: v.number(),
     nightActionSeconds: v.number(),
     votingSeconds: v.number(),
+    tieBreakSeconds: v.optional(v.number()),
     phaseEndsAt: v.optional(v.number()),
     // Private server-only fields (never sent raw to clients!)
     remainingDeck: v.array(v.string()),
@@ -32,6 +34,7 @@ export default defineSchema({
     // Sanitized public summaries
     publicMorningSummary: v.optional(v.any()),
     publicVoteSummary: v.optional(v.any()),
+    tieBreakData: v.optional(v.any()),
     lastActivityAt: v.number(),
   }).index('by_code', ['code']),
 

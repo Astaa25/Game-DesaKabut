@@ -13,6 +13,7 @@ export type OnlineRoomStatus =
   | 'night'
   | 'morning'
   | 'voting'
+  | 'tiebreak'
   | 'vote_result'
   | 'ended';
 
@@ -107,6 +108,18 @@ export interface OnlinePrivateMe {
   myVoteTargetId: string | 'abstain' | null;
   /** Pemburu final shot (ONLY true for the dead Pemburu who needs to shoot!) */
   mustShootAsHunter: boolean;
+  /** Kepala Desa tie-break choice (ONLY true during 'tiebreak' for the alive Kepala Desa!) */
+  mustDecideTieBreak: boolean;
+}
+
+export interface OnlineTieBreakPublic {
+  round: number;
+  kepalaDesaPlayerId: string;
+  kepalaDesaName: string;
+  tiedCandidates: Array<{ playerId: string; name: string; votes: number }>;
+  leaderboard: Array<{ playerId: string; name: string; votes: number }>;
+  abstainCount: number;
+  totalVoters: number;
 }
 
 export interface OnlineMorningPublic {
@@ -142,6 +155,7 @@ export interface OnlineRoomView {
   discussionSeconds: number;
   nightActionSeconds: number;
   votingSeconds: number;
+  tieBreakSeconds: number;
   phaseEndsAt: number | null;
   serverNow: number;
   hostDisconnected: boolean;
@@ -158,6 +172,7 @@ export interface OnlineRoomView {
     totalAlive: number;
   };
   morningSummary: OnlineMorningPublic | null;
+  tieBreakSummary: OnlineTieBreakPublic | null;
   voteSummary: OnlineVotePublic | null;
   winner: WinnerInfo | null;
   history: string[];

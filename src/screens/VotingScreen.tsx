@@ -7,9 +7,6 @@ import {
   Gavel,
   Lock,
   Moon,
-  Pause,
-  Play,
-  RotateCcw,
   Skull,
   Target,
   Trophy,
@@ -42,9 +39,12 @@ interface VotingScreenProps {
   humanNarrator: boolean;
   fastMode: boolean;
   hideDeadRoles: boolean;
+  discussionSeconds: number;
+  votingSeconds: number;
   voiceProfile: VoiceProfile;
   browserVoiceURI: string;
   onSubmitVote: (summary: SecretVoteSummary) => void;
+  onKepalaDesaTieBreak: (chosenPlayerId: string | null) => void;
   onHunterShoot: (hunterId: string, targetId: string) => void;
   onNextNight: () => void;
   onGoToEnd: () => void;
@@ -59,9 +59,12 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
   humanNarrator,
   fastMode,
   hideDeadRoles,
+  discussionSeconds,
+  votingSeconds,
   voiceProfile,
   browserVoiceURI,
   onSubmitVote,
+  onKepalaDesaTieBreak,
   onHunterShoot,
   onNextNight,
   onGoToEnd,
@@ -72,10 +75,11 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     [alivePlayers]
   );
 
-  // Discussion timer (default 60s = 1 menit) & per-ballot voting timer (45s)
-  const [secondsLeft, setSecondsLeft] = useState(60);
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [voteSecondsLeft, setVoteSecondsLeft] = useState(45);
+  // Discussion timer auto-runs from configured upfront value (cannot be skipped early!)
+  const [secondsLeft, setSecondsLeft] = useState(discussionSeconds);
+  const [voteSecondsLeft, setVoteSecondsLeft] = useState(votingSeconds);
+  const [tieBreakSecondsLeft, setTieBreakSecondsLeft] = useState(30);
+  const [tieBreakChoice, setTieBreakChoice] = useState<string | 'mercy' | null>(null);
 
   // Secret per-player voting state
   const [stage, setStage] = useState<'discussion' | 'handoff' | 'pick'>('discussion');
@@ -161,23 +165,48 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     }
   }, [voteResult, stage, gameState.round, gameState.players, narratorOpts]);
 
+  // Auto-running discussion countdown (anti-skip: runs down from configured upfront duration)
   useEffect(() => {
-    if (!timerRunning || secondsLeft <= 0) return;
+    if (stage !== 'discussion' || voteResult || secondsLeft <= 0) return;
     const id = window.setInterval(() => {
       setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, secondsLeft]);
+  }, [stage, voteResult, secondsLeft]);
 
-  // 45-second voting countdown during secret ballot pick
+  // Per-ballot voting countdown during secret ballot pick
   useEffect(() => {
     if (stage !== 'pick' || voteResult) return;
-    setVoteSecondsLeft(45);
+    setVoteSecondsLeft(votingSeconds);
     const id = window.setInterval(() => {
       setVoteSecondsLeft((s) => (s > 0 ? s - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [stage, voterIdx, voteResult]);
+  }, [stage, voterIdx, voteResult, votingSeconds]);
+
+  // Dedicated 30-second countdown for Kepala Desa tie-breaker!
+  useEffect(() => {
+    if (!voteResult?.needsKepalaDesaTieBreak) return;
+    setTieBreakSecondsLeft(30);
+    setTieBreakChoice(null);
+    const id = window.setInterval(() => {
+      setTieBreakSecondsLeft((s) => {
+        if (s <= 1) {
+          window.clearInterval(id);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [voteResult?.needsKepalaDesaTieBreak]);
+
+  // Auto-resolve tie-break as mercy if Kepala Desa's 30s timer runs out
+  useEffect(() => {
+    if (voteResult?.needsKepalaDesaTieBreak && tieBreakSecondsLeft === 0) {
+      onKepalaDesaTieBreak(null);
+    }
+  }, [voteResult?.needsKepalaDesaTieBreak, tieBreakSecondsLeft, onKepalaDesaTieBreak]);
 
   const formatTime = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -186,7 +215,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
   };
 
   const handleBeginSecretVoting = () => {
-    setTimerRunning(false);
+    if (secondsLeft > 0) return;
     setVoterIdx(0);
     setSelectedChoice(null);
     setSecretVotes({});
@@ -238,6 +267,106 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     setVoterIdx(nextIdx);
     setStage('handoff');
   };
+
+  // =========================================================================
+  // STAGE 3.5: DEDICATED KEPALA DESA TIE-BREAKER (30 SECONDS!)
+  // =========================================================================
+  if (voteResult && voteResult.needsKepalaDesaTieBreak) {
+    const tiedPlayers = voteResult.tiedCandidateIds
+      .map((id) => gameState.players.find((p) => p.id === id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+    return (
+      <div className="max-w-lg mx-auto px-4 py-6 min-h-dvh flex flex-col justify-between anim-mist-wipe">
+        <div className="flex items-center justify-between text-xs text-[#e9e6f4]/75">
+          <span className="px-3 py-1 rounded-full border border-[#f0b45a]/50 bg-[#2a1650]/80 text-[#fde68a] font-semibold">
+            Voting Seri • Penentuan Kepala Desa
+          </span>
+          <span
+            className={`px-3 py-1 rounded-full border font-mono font-bold tabular-nums inline-flex items-center gap-1 ${
+              tieBreakSecondsLeft <= 10
+                ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
+                : 'border-[#f0b45a]/45 bg-[#0b0a1a]/75 text-[#f0b45a]'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            {tieBreakSecondsLeft}d
+          </span>
+        </div>
+
+        <main className="my-auto py-5 space-y-4">
+          <section className="rounded-3xl border-2 border-[#f0b45a]/70 bg-[#0b0a1a]/90 backdrop-blur-md p-6 text-center space-y-4 shadow-2xl">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#f0b45a]/20 border border-[#f0b45a]/60 flex items-center justify-center text-[#f0b45a]">
+              <Crown className="w-8 h-8" />
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-xs uppercase tracking-[0.22em] text-[#f0b45a] font-semibold">
+                Suara Desa Seri!
+              </p>
+              <h2 className="font-storybook text-4xl text-[#e9e6f4]">
+                Keputusan {kepalaDesa?.name ?? 'Kepala Desa'}
+              </h2>
+              <p className="text-sm text-[#e9e6f4]/80 leading-relaxed">
+                Perolehan suara teratas imbang. Sebagai <strong>Kepala Desa</strong>, kamu punya{' '}
+                <strong>{tieBreakSecondsLeft} detik</strong> untuk menentukan siapa yang dieksekusi di antara kandidat seri berikut:
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1 text-left">
+              {tiedPlayers.map((p) => {
+                const active = tieBreakChoice === p.id;
+                const votes = voteSummary?.votesByTarget[p.id] ?? 0;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setTieBreakChoice(p.id)}
+                    className={`min-h-[60px] px-3.5 py-3 rounded-2xl border transition flex flex-col justify-between gap-1 cursor-pointer ${
+                      active
+                        ? 'border-[#c2284b] bg-[#c2284b]/30 text-[#fecdd3] ring-1 ring-[#c2284b]'
+                        : 'border-[#e9e6f4]/18 bg-[#2a1650]/55 text-[#e9e6f4] hover:border-[#f0b45a]/55'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold truncate">{p.name}</span>
+                      {active && <Check className="w-4 h-4 shrink-0" />}
+                    </div>
+                    <span className="text-[11px] text-[#f0b45a]">{votes} suara (Seri)</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTieBreakChoice('mercy')}
+              className={`w-full min-h-[44px] rounded-xl border text-xs font-semibold cursor-pointer ${
+                tieBreakChoice === 'mercy'
+                  ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#fde68a]'
+                  : 'border-[#e9e6f4]/18 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+              }`}
+            >
+              Bebaskan Semua (Tidak Ada Eksekusi)
+            </button>
+
+            <button
+              type="button"
+              disabled={tieBreakChoice === null}
+              onClick={() => {
+                soundEngine.play('vote-reveal', soundEnabled);
+                onKepalaDesaTieBreak(tieBreakChoice === 'mercy' ? null : tieBreakChoice);
+              }}
+              className="w-full min-h-[52px] rounded-2xl font-semibold text-base text-[#0b0a1a] disabled:opacity-40 cursor-pointer"
+              style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
+            >
+              Tetapkan Keputusan Kepala Desa
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   // =========================================================================
   // STAGE 4: FINAL VOTE LEADERBOARD & EXECUTION REVEAL
@@ -538,57 +667,23 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
               </p>
             </div>
 
-            {/* Discussion Timer */}
-            <div className="rounded-2xl border border-[#f0b45a]/30 bg-[#2a1650]/55 p-4 space-y-3">
+            {/* Discussion Timer (auto-running, anti-skip!) */}
+            <div className="rounded-2xl border border-[#f0b45a]/30 bg-[#2a1650]/55 p-4 space-y-2">
               <div className="flex items-center justify-center gap-2">
                 <Clock className="w-5 h-5 text-[#f0b45a]" />
                 <span
-                  className={`font-mono text-3xl font-bold tabular-nums ${
+                  className={`font-mono text-4xl font-bold tabular-nums ${
                     secondsLeft <= 15 ? 'text-[#fda4af]' : 'text-[#e9e6f4]'
                   }`}
                 >
                   {formatTime(secondsLeft)}
                 </span>
               </div>
-
-              <div className="flex items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTimerRunning((r) => !r)}
-                  className="min-h-[40px] px-4 rounded-xl bg-[#f0b45a]/20 border border-[#f0b45a]/50 text-xs font-semibold text-[#f0b45a] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  <span>{timerRunning ? 'Jeda' : 'Mulai Timer'}</span>
-                </button>
-                {[45, 60, 90, 120].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setTimerRunning(false);
-                      setSecondsLeft(preset);
-                    }}
-                    className={`min-h-[40px] px-3 rounded-xl border text-xs cursor-pointer ${
-                      secondsLeft === preset
-                        ? 'border-[#f0b45a]/65 bg-[#f0b45a]/15 text-[#fde68a]'
-                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/65 text-[#e9e6f4]/80 hover:border-[#e9e6f4]/40'
-                    }`}
-                  >
-                    {preset === 60 ? '1 mnt' : `${preset}d`}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTimerRunning(false);
-                    setSecondsLeft(60);
-                  }}
-                  aria-label="Reset timer ke 1 menit"
-                  className="w-10 h-10 rounded-xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/65 flex items-center justify-center text-[#e9e6f4]/70 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              </div>
+              <p className="text-xs text-[#e9e6f4]/75">
+                {secondsLeft > 0
+                  ? 'Gunakan seluruh waktu diskusi sebelum sesi voting dibuka.'
+                  : 'Waktu diskusi selesai! Silakan mulai voting rahasia.'}
+              </p>
             </div>
 
             {kepalaDesa && (
@@ -624,12 +719,17 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
         <div className="pt-2">
           <button
             type="button"
+            disabled={secondsLeft > 0}
             onClick={handleBeginSecretVoting}
-            className="w-full min-h-[54px] px-5 py-3.5 rounded-2xl font-semibold text-base text-[#0b0a1a] shadow-xl hover:brightness-105 active:scale-[0.99] transition flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full min-h-[54px] px-5 py-3.5 rounded-2xl font-semibold text-base text-[#0b0a1a] shadow-xl hover:brightness-105 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer"
             style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
           >
             <Lock className="w-5 h-5" />
-            <span>Mulai Voting Rahasia ({alivePlayers.length} Pemain)</span>
+            <span>
+              {secondsLeft > 0
+                ? `Diskusi Berlangsung (${formatTime(secondsLeft)})`
+                : `Mulai Voting Rahasia (${alivePlayers.length} Pemain)`}
+            </span>
           </button>
         </div>
       </div>

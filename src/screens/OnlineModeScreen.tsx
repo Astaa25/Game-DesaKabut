@@ -96,10 +96,23 @@ const WOLF_QUICK_PHRASES = [
   'Hati-hati Dokter',
 ];
 
-function usePhaseCountdown(phaseEndsAt: number | null): number | null {
-  const [secLeft, setSecLeft] = useState<number | null>(() =>
-    phaseEndsAt ? Math.max(0, Math.ceil((phaseEndsAt - Date.now()) / 1000)) : null
-  );
+function usePhaseCountdown(
+  phaseEndsAt: number | null,
+  serverNow: number | null
+): number | null {
+  const offsetRef = useRef(0);
+
+  useEffect(() => {
+    if (serverNow) {
+      offsetRef.current = serverNow - Date.now();
+    }
+  }, [serverNow]);
+
+  const [secLeft, setSecLeft] = useState<number | null>(() => {
+    if (!phaseEndsAt) return null;
+    const nowEst = serverNow ?? Date.now();
+    return Math.max(0, Math.ceil((phaseEndsAt - nowEst) / 1000));
+  });
 
   useEffect(() => {
     if (!phaseEndsAt) {
@@ -107,14 +120,21 @@ function usePhaseCountdown(phaseEndsAt: number | null): number | null {
       return;
     }
     const tick = () => {
-      setSecLeft(Math.max(0, Math.ceil((phaseEndsAt - Date.now()) / 1000)));
+      const syncedNow = Date.now() + offsetRef.current;
+      setSecLeft(Math.max(0, Math.ceil((phaseEndsAt - syncedNow) / 1000)));
     };
     tick();
-    const id = window.setInterval(tick, 500);
+    const id = window.setInterval(tick, 400);
     return () => window.clearInterval(id);
-  }, [phaseEndsAt]);
+  }, [phaseEndsAt, serverNow]);
 
   return secLeft;
+}
+
+function formatTimerMMSS(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -291,6 +311,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   const startVotingMut = useMutation(convexApi.rooms.startVoting);
   const submitVoteMut = useMutation(convexApi.rooms.submitVote);
   const resolveVoteMut = useMutation(convexApi.rooms.resolveVotePhase);
+  const submitTieBreakMut = useMutation(convexApi.rooms.submitKepalaDesaTieBreak);
   const startNextNightMut = useMutation(convexApi.rooms.startNextNight);
   const restartLobbyMut = useMutation(convexApi.rooms.restartLobby);
 
@@ -329,14 +350,15 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   const [wolfMsgInput, setWolfMsgInput] = useState('');
   const wolfChatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Voting & hunter local selection
+  // Voting, tie-break & hunter local selection
   const [voteChoice, setVoteChoice] = useState<string | 'abstain' | null>(null);
+  const [tieBreakChoice, setTieBreakChoice] = useState<string | 'mercy' | null>(null);
   const [hunterChoice, setHunterChoice] = useState<string | null>(null);
 
   const prevStatusRef = useRef<string | null>(null);
   const prevAliveRef = useRef<boolean>(true);
   const prevDeathCountRef = useRef<number>(0);
-  const secLeft = usePhaseCountdown(room?.phaseEndsAt ?? null);
+  const secLeft = usePhaseCountdown(room?.phaseEndsAt ?? null, room?.serverNow ?? null);
 
   // Keep player alive / detect host failover via heartbeat every 12s
   useEffect(() => {
@@ -365,6 +387,49 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room?.status, room?.round]);
+
+  // Auto-advance phases cleanly once server countdown hits 0 (anti-skip: no manual early skip!)
+  useEffect(() => {
+    if (!room || !room.me || secLeft !== 0 || !room.phaseEndsAt) return;
+    if (room.status === 'morning' && (room.winner || room.morningSummary?.pendingHunterPlayerId)) {
+      return;
+    }
+
+    const triggerAdvance = () => {
+      if (room.status === 'night') {
+        resolveNightMut({ code, sessionId }).catch(() => {});
+      } else if (room.status === 'morning') {
+        startVotingMut({ code, sessionId }).catch(() => {});
+      } else if (room.status === 'voting') {
+        resolveVoteMut({ code, sessionId }).catch(() => {});
+      } else if (room.status === 'tiebreak') {
+        submitTieBreakMut({ code, sessionId }).catch(() => {});
+      }
+    };
+
+    // Stagger host vs non-host to avoid duplicate race storms while still surviving host lag
+    const initialDelay = room.me.isHost ? 450 : 1650;
+    const t1 = window.setTimeout(triggerAdvance, initialDelay);
+    const t2 = window.setTimeout(triggerAdvance, initialDelay + 2200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [
+    room?.status,
+    room?.round,
+    room?.phaseEndsAt,
+    room?.winner,
+    room?.morningSummary?.pendingHunterPlayerId,
+    room?.me?.isHost,
+    secLeft,
+    code,
+    sessionId,
+    resolveNightMut,
+    startVotingMut,
+    resolveVoteMut,
+    submitTieBreakMut,
+  ]);
 
   // Helper: should this device play general Voice Over according to PRD 6.3 voiceMode?
   const shouldSpeakOnThisDevice = (r: OnlineRoomView): boolean => {
@@ -431,7 +496,11 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
       onMoodChange(isWolfAwake ? 'blood' : 'night');
     } else if (room.status === 'morning') {
       onMoodChange('morning');
-    } else if (room.status === 'voting' || room.status === 'vote_result') {
+    } else if (
+      room.status === 'voting' ||
+      room.status === 'tiebreak' ||
+      room.status === 'vote_result'
+    ) {
       onMoodChange('dusk');
     } else if (room.status === 'ended') {
       onMoodChange(room.winner?.winner === 'werewolf' ? 'blood' : 'morning');
@@ -447,6 +516,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
       setWitchHealId(null);
       setWitchPoisonId(null);
       setVoteChoice(null);
+      setTieBreakChoice(null);
       setHunterChoice(null);
       setWolfMsgInput('');
       setRoleSheetOpen(false);
@@ -548,6 +618,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           ...voOpts,
           cue: 'soft-chime',
         });
+      } else if (room.status === 'tiebreak') {
+        triggerBrief(
+          'vote-tally',
+          750,
+          'Suara Terbelah Seri!',
+          'Kepala Desa memegang kuasa penentuan terakhir...'
+        );
+        soundEngine.play('vote-reveal', soundEnabled);
       } else if (room.status === 'vote_result') {
         const executedName = room.voteSummary?.executedName ?? null;
         triggerBrief(
@@ -768,7 +846,10 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           {room.code}
         </span>
         {secLeft !== null &&
-          (room.status === 'night' || room.status === 'voting' || room.status === 'morning') && (
+          (room.status === 'night' ||
+            room.status === 'voting' ||
+            room.status === 'morning' ||
+            room.status === 'tiebreak') && (
             <span
               className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono font-semibold inline-flex items-center gap-1 tabular-nums ${
                 secLeft <= 10
@@ -777,7 +858,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               }`}
             >
               <Clock className="w-3.5 h-3.5 text-[#f0b45a]" />
-              {secLeft}d
+              {secLeft >= 60 ? formatTimerMMSS(secLeft) : `${secLeft}d`}
             </span>
           )}
       </div>
@@ -1009,11 +1090,16 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           )}
         </section>
 
-        {/* Online Settings (2x2 Grid: Voice, Hide Dead Roles, Discussion 60s, Voting 45s) */}
+        {/* Online Settings (2x3 Grid: Voice, Hide Dead Roles, Night, Discussion, Voting, Kepala Desa Tie-Break) */}
         <section className="rounded-3xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/78 backdrop-blur-md p-4 sm:p-5 space-y-3">
-          <h3 className="font-storybook text-xl text-[#e9e6f4]">
-            Setelan Permainan, Suara &amp; Timer
-          </h3>
+          <div>
+            <h3 className="font-storybook text-xl text-[#e9e6f4]">
+              Setelan Permainan, Suara &amp; Waktu
+            </h3>
+            <p className="text-[11px] text-[#e9e6f4]/65">
+              Durasi setiap fase disetel di awal — tidak bisa di-skip host saat permainan berjalan.
+            </p>
+          </div>
 
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             {/* Voice Mode */}
@@ -1101,12 +1187,48 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               )}
             </div>
 
+            {/* Night Action Timer */}
+            <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
+              <div className="text-[#e9e6f4]/70 font-medium">Waktu Malam</div>
+              {me.isHost ? (
+                <div className="flex flex-wrap gap-1">
+                  {[30, 45, 60, 90].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() =>
+                        safeRun(() =>
+                          updateSettingsMut({
+                            code,
+                            sessionId,
+                            nightActionSeconds: sec,
+                          })
+                        )
+                      }
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        room.nightActionSeconds === sec
+                          ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                          : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                      }`}
+                    >
+                      {sec}d
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-sm font-semibold text-[#e9e6f4]">
+                  {room.nightActionSeconds} detik
+                </div>
+              )}
+            </div>
+
             {/* Discussion Timer (Default 60s = 1 menit) */}
             <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
               <div className="text-[#e9e6f4]/70 font-medium">Waktu Diskusi</div>
               {me.isHost ? (
                 <div className="flex flex-wrap gap-1">
                   {[
+                    [30, '30d'],
                     [45, '45d'],
                     [60, '1 mnt'],
                     [90, '90d'],
@@ -1143,9 +1265,9 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               )}
             </div>
 
-            {/* Voting & Night Timer (Default 45s) */}
+            {/* Voting Timer (Default 45s) */}
             <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
-              <div className="text-[#e9e6f4]/70 font-medium">Waktu Voting &amp; Malam</div>
+              <div className="text-[#e9e6f4]/70 font-medium">Waktu Voting</div>
               {me.isHost ? (
                 <div className="flex flex-wrap gap-1">
                   {[30, 45, 60, 90].map((sec) => (
@@ -1157,12 +1279,11 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                           updateSettingsMut({
                             code,
                             sessionId,
-                            nightActionSeconds: sec,
                             votingSeconds: sec,
                           })
                         )
                       }
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
                         room.votingSeconds === sec
                           ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
                           : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
@@ -1175,6 +1296,44 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               ) : (
                 <div className="text-sm font-semibold text-[#e9e6f4]">
                   {room.votingSeconds} detik
+                </div>
+              )}
+            </div>
+
+            {/* Kepala Desa Tie-Break Timer (Default 30s) */}
+            <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
+              <div className="text-[#e9e6f4]/70 font-medium flex items-center gap-1">
+                <Crown className="w-3 h-3 text-[#f0b45a] shrink-0" />
+                <span>Seri Kepala Desa</span>
+              </div>
+              {me.isHost ? (
+                <div className="flex flex-wrap gap-1">
+                  {[20, 30, 45].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() =>
+                        safeRun(() =>
+                          updateSettingsMut({
+                            code,
+                            sessionId,
+                            tieBreakSeconds: sec,
+                          })
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        room.tieBreakSeconds === sec
+                          ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                          : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                      }`}
+                    >
+                      {sec}d
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-sm font-semibold text-[#e9e6f4]">
+                  {room.tieBreakSeconds} detik
                 </div>
               )}
             </div>
@@ -1588,7 +1747,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     const aliveList = room.players.filter((p) => p.alive);
     const kind = me.nightRoleActionKind;
     const isWolfAction = kind === 'werewolf_pack' || kind === 'serigala_putih';
-    const canForceEnd = me.isHost || (secLeft !== null && secLeft <= 0);
+    const nightTimerExpired = secLeft !== null && secLeft <= 0;
 
     const pushWolfDraft = (nextIds: string[], nextAlfa: boolean) => {
       submitNightMut({
@@ -2164,16 +2323,19 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
         <main className="my-auto py-3 space-y-4">{renderNightPrivateCard()}</main>
 
-        {canForceEnd && (
+        {nightTimerExpired ? (
           <button
             type="button"
             onClick={() => safeRun(() => resolveNightMut({ code, sessionId }))}
-            className="w-full min-h-[46px] rounded-2xl border border-[#f0b45a]/45 bg-[#2a1650]/75 text-xs font-semibold text-[#fde68a] cursor-pointer"
+            className="w-full min-h-[46px] rounded-2xl border border-[#f0b45a]/55 bg-[#2a1650]/85 text-xs font-semibold text-[#fde68a] cursor-pointer"
           >
-            {secLeft === 0
-              ? 'Waktu Habis — Selesaikan Fase Malam Sekarang'
-              : 'Selesaikan Malam (Host)'}
+            Waktu Habis — Selesaikan Fase Malam Sekarang
           </button>
+        ) : (
+          <p className="text-center text-[11px] text-[#e9e6f4]/55 flex items-center justify-center gap-1.5">
+            <Lock className="w-3 h-3 text-[#f0b45a]/75 shrink-0" />
+            <span>Malam selesai otomatis saat semua peran mengunci aksi atau timer habis.</span>
+          </p>
         )}
       </div>
     );
@@ -2316,30 +2478,45 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
         </main>
 
         {!summary?.pendingHunterPlayerId && (
-          <div>
-            {me.isHost ? (
+          <div className="space-y-1.5">
+            {room.winner ? (
+              me.isHost ? (
+                <button
+                  type="button"
+                  onClick={() => safeRun(() => startVotingMut({ code, sessionId }))}
+                  className="w-full min-h-[52px] rounded-2xl font-semibold text-base text-[#0b0a1a] flex items-center justify-center gap-2 cursor-pointer"
+                  style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
+                >
+                  <Trophy className="w-5 h-5" />
+                  <span>Umumkan Pemenang!</span>
+                </button>
+              ) : (
+                <p className="text-center text-xs text-[#fde68a]">
+                  Permainan telah berakhir — menunggu host mengumumkan pemenang...
+                </p>
+              )
+            ) : secLeft !== null && secLeft > 0 ? (
+              <div className="rounded-2xl border border-[#f0b45a]/30 bg-[#0b0a1a]/80 px-4 py-3 text-center space-y-1">
+                <div className="text-xs font-semibold text-[#fde68a] inline-flex items-center justify-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-[#f0b45a]" />
+                  <span>
+                    Diskusi Berlangsung ({formatTimerMMSS(secLeft)}) — Tidak Bisa Di-skip
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#e9e6f4]/65">
+                  Sesi voting rahasia terbuka otomatis begitu timer diskusi selesai.
+                </p>
+              </div>
+            ) : (
               <button
                 type="button"
                 onClick={() => safeRun(() => startVotingMut({ code, sessionId }))}
                 className="w-full min-h-[52px] rounded-2xl font-semibold text-base text-[#0b0a1a] flex items-center justify-center gap-2 cursor-pointer"
                 style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
               >
-                {room.winner ? (
-                  <>
-                    <Trophy className="w-5 h-5" />
-                    <span>Umumkan Pemenang!</span>
-                  </>
-                ) : (
-                  <>
-                    <Gavel className="w-5 h-5" />
-                    <span>Buka Voting Rahasia</span>
-                  </>
-                )}
+                <Gavel className="w-5 h-5" />
+                <span>Waktu Diskusi Habis — Buka Voting Rahasia</span>
               </button>
-            ) : (
-              <p className="text-center text-xs text-[#e9e6f4]/70">
-                Berdiskusilah sekarang — menunggu host membuka sesi voting...
-              </p>
             )}
           </div>
         )}
@@ -2353,7 +2530,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   if (room.status === 'voting') {
     const aliveList = room.players.filter((p) => p.alive);
     const candidates = aliveList.filter((p) => p.playerId && p.playerId !== me.playerId);
-    const canForceTally = me.isHost || (secLeft !== null && secLeft <= 0);
+    const voteTimerExpired = secLeft !== null && secLeft <= 0;
 
     return (
       <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
@@ -2453,14 +2630,212 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           )}
         </main>
 
-        {canForceTally && (
+        {voteTimerExpired ? (
           <button
             type="button"
             onClick={() => safeRun(() => resolveVoteMut({ code, sessionId }))}
-            className="w-full min-h-[46px] rounded-2xl border border-[#f0b45a]/45 bg-[#2a1650]/75 text-xs font-semibold text-[#fde68a] cursor-pointer"
+            className="w-full min-h-[46px] rounded-2xl border border-[#f0b45a]/55 bg-[#2a1650]/85 text-xs font-semibold text-[#fde68a] cursor-pointer"
           >
-            {secLeft === 0 ? 'Waktu Habis — Hitung Hasil Voting' : 'Tutup & Hitung Voting (Host)'}
+            Waktu Habis — Hitung Hasil Voting Sekarang
           </button>
+        ) : (
+          <p className="text-center text-[11px] text-[#e9e6f4]/55 flex items-center justify-center gap-1.5">
+            <Lock className="w-3 h-3 text-[#f0b45a]/75 shrink-0" />
+            <span>Voting selesai otomatis saat semua warga memilih atau timer habis.</span>
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  /* ==========================================================================
+   * PHASE 5.5: KEPALA DESA TIE-BREAKER (Dedicated Timed Decision Phase!)
+   * ======================================================================== */
+  if (room.status === 'tiebreak' && room.tieBreakSummary) {
+    const tb = room.tieBreakSummary;
+    const maxVotes = tb.leaderboard[0]?.votes ?? 1;
+    const tieSecondsDisplay = secLeft ?? room.tieBreakSeconds;
+    const tieTimerExpired = secLeft !== null && secLeft <= 0;
+
+    return (
+      <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
+        {renderOverlays()}
+        <div>
+          {renderTopBar()}
+          {renderError()}
+        </div>
+
+        <main className="my-auto py-4 space-y-4">
+          {/* Dramatic Kepala Desa Crown Header */}
+          <section className="rounded-3xl border-2 border-[#f0b45a]/70 bg-[#1a0d26]/92 backdrop-blur-md p-5 sm:p-6 text-center space-y-3 shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#2a1650] border-2 border-[#f0b45a]/70 flex items-center justify-center text-[#f0b45a]">
+              <Crown className="w-7 h-7" />
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-xs uppercase tracking-[0.22em] text-[#f0b45a] font-semibold">
+                Suara Terbelah Seri • Hak Penentuan
+              </p>
+              <h2 className="font-storybook text-3xl sm:text-4xl text-[#e9e6f4]">
+                Keputusan Kepala Desa
+              </h2>
+            </div>
+
+            <div
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border font-mono text-sm font-bold tabular-nums ${
+                tieSecondsDisplay <= 10
+                  ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
+                  : 'border-[#f0b45a]/50 bg-[#2a1650]/85 text-[#fde68a]'
+              }`}
+            >
+              <Clock className="w-4 h-4 text-[#f0b45a]" />
+              <span>Sisa Waktu: {tieSecondsDisplay} detik</span>
+            </div>
+
+            {me.mustDecideTieBreak ? (
+              <div className="space-y-3.5 pt-2 text-left">
+                <p className="text-xs sm:text-sm text-[#e9e6f4]/85 text-center leading-relaxed">
+                  Sebagai <strong className="text-[#fde68a]">Kepala Desa</strong>, pilih satu di
+                  antara kandidat yang seri untuk dieksekusi, atau bebaskan semuanya sebelum waktu
+                  habis.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {tb.tiedCandidates.map((cand) => {
+                    const active = tieBreakChoice === cand.playerId;
+                    return (
+                      <button
+                        key={cand.playerId}
+                        type="button"
+                        onClick={() => setTieBreakChoice(cand.playerId)}
+                        className={`min-h-[60px] px-3.5 py-2.5 rounded-2xl border text-left transition flex flex-col justify-between gap-1 cursor-pointer ${
+                          active
+                            ? 'border-[#c2284b] bg-[#c2284b]/35 text-[#fecdd3] ring-2 ring-[#c2284b]/70'
+                            : 'border-[#f0b45a]/35 bg-[#2a1650]/65 text-[#e9e6f4] hover:border-[#f0b45a]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5 w-full">
+                          <span className="text-sm font-bold truncate">{cand.name}</span>
+                          {active && <Check className="w-4 h-4 shrink-0 text-[#fecdd3]" />}
+                        </div>
+                        <span className="text-[11px] text-[#fde68a]/85">
+                          {cand.votes} suara (seri)
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setTieBreakChoice('mercy')}
+                  className={`w-full min-h-[46px] px-4 rounded-2xl border text-xs font-semibold transition cursor-pointer ${
+                    tieBreakChoice === 'mercy'
+                      ? 'border-[#f0b45a] bg-[#f0b45a]/22 text-[#fde68a]'
+                      : 'border-[#e9e6f4]/18 bg-[#0b0a1a]/75 text-[#e9e6f4]/80'
+                  }`}
+                >
+                  Bebaskan Semua (Tidak Ada Eksekusi Hari Ini)
+                </button>
+
+                <button
+                  type="button"
+                  disabled={tieBreakChoice === null}
+                  onClick={() => {
+                    soundEngine.play('vote-lock', soundEnabled);
+                    safeRun(() =>
+                      submitTieBreakMut({
+                        code,
+                        sessionId,
+                        chosenPlayerId:
+                          tieBreakChoice === 'mercy' ? undefined : tieBreakChoice ?? undefined,
+                      })
+                    );
+                  }}
+                  className="w-full min-h-[52px] rounded-2xl font-semibold text-sm text-[#0b0a1a] disabled:opacity-40 cursor-pointer flex items-center justify-center gap-2"
+                  style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
+                >
+                  <Gavel className="w-4 h-4" />
+                  <span>Tetapkan Keputusan Kepala Desa</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3 pt-1">
+                <p className="text-xs sm:text-sm text-[#e9e6f4]/85 leading-relaxed">
+                  Suara tertinggi seri! Menunggu{' '}
+                  <strong className="text-[#fde68a]">{tb.kepalaDesaName}</strong> (Kepala Desa)
+                  memilih siapa yang dieksekusi di antara kandidat berikut:
+                </p>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {tb.tiedCandidates.map((cand) => (
+                    <div
+                      key={cand.playerId}
+                      className="rounded-2xl border border-[#c2284b]/50 bg-[#c2284b]/18 px-3 py-2.5 text-center"
+                    >
+                      <div className="text-sm font-bold text-[#fecdd3] truncate">{cand.name}</div>
+                      <div className="text-[11px] text-[#fde68a]">{cand.votes} suara</div>
+                    </div>
+                  ))}
+                </div>
+
+                <WaitingMoonPips
+                  readyCount={0}
+                  totalCount={1}
+                  label="Menunggu keputusan Kepala Desa... (otomatis bebas jika waktu habis)"
+                />
+              </div>
+            )}
+          </section>
+
+          {/* Vote tally transparency */}
+          {tb.leaderboard.length > 0 && (
+            <section className="rounded-3xl border border-[#e9e6f4]/14 bg-[#0b0a1a]/78 p-4 sm:p-5 space-y-2.5">
+              <div className="flex justify-between text-xs">
+                <h3 className="font-storybook text-xl text-[#e9e6f4]">Rekap Suara Sementara</h3>
+                {tb.abstainCount > 0 && (
+                  <span className="text-[#e9e6f4]/60">Abstain: {tb.abstainCount}</span>
+                )}
+              </div>
+              {tb.leaderboard.map((row, idx) => (
+                <div key={row.playerId} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-semibold text-[#e9e6f4]">
+                      {idx + 1}. {row.name}
+                    </span>
+                    <span className="font-bold text-[#f0b45a]">{row.votes} suara</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#2a1650]/75 overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.max(12, Math.round((row.votes / maxVotes) * 100))}%`,
+                        background:
+                          row.votes === maxVotes
+                            ? 'linear-gradient(90deg, #c2284b, #f0b45a)'
+                            : 'linear-gradient(90deg, #5a1d4e, #8b5cf6)',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+        </main>
+
+        {tieTimerExpired ? (
+          <button
+            type="button"
+            onClick={() => safeRun(() => submitTieBreakMut({ code, sessionId }))}
+            className="w-full min-h-[46px] rounded-2xl border border-[#f0b45a]/55 bg-[#2a1650]/85 text-xs font-semibold text-[#fde68a] cursor-pointer"
+          >
+            Waktu Habis — Selesaikan Tanpa Eksekusi
+          </button>
+        ) : (
+          <p className="text-center text-[11px] text-[#e9e6f4]/55 flex items-center justify-center gap-1.5">
+            <Lock className="w-3 h-3 text-[#f0b45a]/75 shrink-0" />
+            <span>Hanya Kepala Desa yang dapat memutuskan sebelum timer habis.</span>
+          </p>
         )}
       </div>
     );

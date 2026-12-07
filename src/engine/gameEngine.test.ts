@@ -18,6 +18,7 @@ import {
   inspectAsPeramal,
   inspectRoleAsPeramal,
   resolveHunterShot,
+  resolveKepalaDesaTieBreak,
   resolveNight,
   resolveVoting,
 } from './gameEngine';
@@ -225,16 +226,23 @@ describe('Voting & Kondisi Menang (PRD 7.2 & 7.5)', () => {
       ['werewolf', 'kepala_desa', 'si_bodoh', 'warga', 'warga', 'warga', 'warga', 'warga']
     );
 
-    // Tie without Kepala Desa tie-break -> no execution
+    // Tie without Kepala Desa tie-break choice yet -> flags needsKepalaDesaTieBreak!
     const tieRes = resolveVoting(state, { p_1: 2, p_3: 2 }, null);
     expect(tieRes.isTie).toBe(true);
     expect(tieRes.executedPlayerId).toBeNull();
+    expect(tieRes.needsKepalaDesaTieBreak).toBe(true);
+    expect(tieRes.tiedCandidateIds).toEqual(['p_1', 'p_3']);
 
-    // Tie broken by Kepala Desa picking Si Bodoh (p_3) -> Si Bodoh wins instantly!
-    const foolRes = resolveVoting(state, { p_1: 2, p_3: 2 }, 'p_3');
+    // Kepala Desa breaks tie via dedicated tie-break vote -> Si Bodoh (p_3) wins instantly!
+    const foolRes = resolveKepalaDesaTieBreak(tieRes.nextState, 'p_3', tieRes.tiedCandidateIds);
     expect(foolRes.decidedByKepalaDesa).toBe(true);
     expect(foolRes.executedPlayerId).toBe('p_3');
     expect(foolRes.nextState.winner?.winner).toBe('si_bodoh');
+
+    // If Kepala Desa times out / abstains on tie-break -> no execution
+    const mercyRes = resolveKepalaDesaTieBreak(tieRes.nextState, null, tieRes.tiedCandidateIds);
+    expect(mercyRes.isTie).toBe(true);
+    expect(mercyRes.executedPlayerId).toBeNull();
   });
 
   it('Peniup Seruling menang saat seluruh pemain hidup lainnya terpesona', () => {

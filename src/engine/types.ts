@@ -152,6 +152,8 @@ export interface VoteResolutionResult {
   deaths: DeathRecord[];
   isTie: boolean;
   decidedByKepalaDesa: boolean;
+  tiedCandidateIds: string[];
+  needsKepalaDesaTieBreak: boolean;
   events: NightEventLog[];
   pendingHunterId: string | null;
 }

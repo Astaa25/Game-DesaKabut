@@ -83,8 +83,12 @@ interface SetupCountScreenProps {
   humanNarrator: boolean;
   fastMode: boolean;
   hideDeadRoles: boolean;
+  discussionSeconds: number;
+  votingSeconds: number;
   voiceProfile: VoiceProfile;
   onChangeCount: (count: number) => void;
+  onChangeDiscussionSeconds: (sec: number) => void;
+  onChangeVotingSeconds: (sec: number) => void;
   onToggleHumanNarrator: () => void;
   onToggleFastMode: () => void;
   onToggleHideDeadRoles: () => void;
@@ -98,8 +102,12 @@ export const SetupCountScreen: React.FC<SetupCountScreenProps> = ({
   humanNarrator,
   fastMode,
   hideDeadRoles,
+  discussionSeconds,
+  votingSeconds,
   voiceProfile,
   onChangeCount,
+  onChangeDiscussionSeconds,
+  onChangeVotingSeconds,
   onToggleHumanNarrator,
   onToggleFastMode,
   onToggleHideDeadRoles,
@@ -186,6 +194,60 @@ export const SetupCountScreen: React.FC<SetupCountScreenProps> = ({
               <div className="text-[#e9e6f4]/65">Peran Netral</div>
               <div className="text-sm font-semibold text-[#f0b45a] mt-0.5">
                 {playerCount >= 8 ? 'Terbuka (6 peran)' : 'Mulai 8 pemain'}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Upfront Timer Settings (Diskusi & Voting) */}
+        <section className="rounded-2xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/70 backdrop-blur-md p-4 space-y-3">
+          <div className="text-xs uppercase tracking-widest text-[#f0b45a] font-semibold">
+            Setelan Waktu (Tidak Bisa Di-skip Saat Main)
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-2">
+              <div className="text-[#e9e6f4]/75 font-medium">Waktu Diskusi</div>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  [30, '30d'],
+                  [45, '45d'],
+                  [60, '1 mnt'],
+                  [90, '90d'],
+                  [120, '2 mnt'],
+                ].map(([sec, lbl]) => (
+                  <button
+                    key={String(sec)}
+                    type="button"
+                    onClick={() => onChangeDiscussionSeconds(Number(sec))}
+                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      discussionSeconds === Number(sec)
+                        ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-2">
+              <div className="text-[#e9e6f4]/75 font-medium">Waktu Voting</div>
+              <div className="flex flex-wrap gap-1">
+                {[30, 45, 60, 90].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onChangeVotingSeconds(sec)}
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      votingSeconds === sec
+                        ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                    }`}
+                  >
+                    {sec}d
+                  </button>
+                ))}
               </div>
             </div>
           </div>

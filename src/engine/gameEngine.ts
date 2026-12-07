@@ -673,6 +673,8 @@ export function resolveVoting(
       deaths: [],
       isTie: false,
       decidedByKepalaDesa: false,
+      tiedCandidateIds: [],
+      needsKepalaDesaTieBreak: false,
       events,
       pendingHunterId: null,
     };
@@ -700,22 +702,48 @@ export function resolveVoting(
   }
 
   if (!executedPlayerId) {
-    events.push({
-      type: 'info',
-      message: 'Hasil voting seri! Tidak ada warga yang dieksekusi hari ini.',
-    });
-    state.history.push(`Siang ${state.round}: Voting seri, tidak ada eksekusi.`);
+    const needsTieBreak = Boolean(isTie && aliveKepalaDesa);
+    if (!needsTieBreak) {
+      events.push({
+        type: 'info',
+        message: 'Hasil voting seri! Tidak ada warga yang dieksekusi hari ini.',
+      });
+      state.history.push(`Siang ${state.round}: Voting seri, tidak ada eksekusi.`);
+    } else {
+      events.push({
+        type: 'info',
+        message: `Hasil voting seri! ${aliveKepalaDesa!.name} (Kepala Desa) diberi waktu untuk menentukan siapa yang dieksekusi.`,
+      });
+    }
     return {
       nextState: state,
       executedPlayerId: null,
       deaths: [],
       isTie: true,
       decidedByKepalaDesa: false,
+      tiedCandidateIds: topCandidates,
+      needsKepalaDesaTieBreak: needsTieBreak,
       events,
       pendingHunterId: null,
     };
   }
 
+  return executeVotedPlayer(
+    state,
+    executedPlayerId,
+    decidedByKepalaDesa,
+    topCandidates,
+    events
+  );
+}
+
+function executeVotedPlayer(
+  state: GameState,
+  executedPlayerId: string,
+  decidedByKepalaDesa: boolean,
+  tiedCandidateIds: string[],
+  events: NightEventLog[]
+): VoteResolutionResult {
   const executedPlayer = state.players.find((p) => p.id === executedPlayerId)!;
 
   // Apply execution + chain triggers
@@ -743,13 +771,17 @@ export function resolveVoting(
       deaths,
       isTie: false,
       decidedByKepalaDesa,
+      tiedCandidateIds,
+      needsKepalaDesaTieBreak: false,
       events,
       pendingHunterId: null,
     };
   }
 
   state.history.push(
-    `Siang ${state.round}: ${executedPlayer.name} (${ROLES[executedPlayer.role].name}) dieksekusi.`
+    `Siang ${state.round}: ${executedPlayer.name} (${ROLES[executedPlayer.role].name}) dieksekusi${
+      decidedByKepalaDesa ? ' (keputusan Kepala Desa)' : ''
+    }.`
   );
 
   const pendingHunterId = state.pendingHunterIds[0] ?? null;
@@ -763,9 +795,45 @@ export function resolveVoting(
     deaths,
     isTie: false,
     decidedByKepalaDesa,
+    tiedCandidateIds,
+    needsKepalaDesaTieBreak: false,
     events,
     pendingHunterId,
   };
+}
+
+/**
+ * Resolves the dedicated Kepala Desa tie-breaker vote among tied top candidates.
+ * If `chosenPlayerId` is null (timeout or mercy), no one is executed.
+ */
+export function resolveKepalaDesaTieBreak(
+  currentState: GameState,
+  chosenPlayerId: string | null,
+  tiedCandidateIds: string[]
+): VoteResolutionResult {
+  const state = cloneState(currentState);
+  const events: NightEventLog[] = [];
+
+  if (!chosenPlayerId || !tiedCandidateIds.includes(chosenPlayerId)) {
+    events.push({
+      type: 'info',
+      message: 'Kepala Desa tidak memilih eksekusi. Tidak ada warga yang dieksekusi hari ini.',
+    });
+    state.history.push(`Siang ${state.round}: Voting seri, tidak ada eksekusi.`);
+    return {
+      nextState: state,
+      executedPlayerId: null,
+      deaths: [],
+      isTie: true,
+      decidedByKepalaDesa: false,
+      tiedCandidateIds,
+      needsKepalaDesaTieBreak: false,
+      events,
+      pendingHunterId: null,
+    };
+  }
+
+  return executeVotedPlayer(state, chosenPlayerId, true, tiedCandidateIds, events);
 }
 
 /**
