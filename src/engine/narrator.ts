@@ -28,6 +28,15 @@ export interface RankedBrowserVoice {
 
 const STORAGE_PROFILE_KEY = 'desa_kabut_voice_profile';
 const STORAGE_BROWSER_VOICE_KEY = 'desa_kabut_browser_voice';
+const STORAGE_SPEED_KEY = 'desa_kabut_voice_speed';
+
+export type VoiceSpeedPreset = 'relaxed' | 'normal' | 'brisk';
+
+const SPEED_PRESET_RATE: Record<VoiceSpeedPreset, number> = {
+  relaxed: 0.96,
+  normal: 1.04,
+  brisk: 1.14,
+};
 
 function scoreIndonesianVoice(v: SpeechSynthesisVoice): RankedBrowserVoice {
   const name = v.name.toLowerCase();
@@ -70,10 +79,13 @@ class VoiceNarrator {
   private supported =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
   private activeAudio: HTMLAudioElement | null = null;
+  private activeNodes: AudioNode[] = [];
+  private audioCtx: AudioContext | null = null;
   private playToken = 0;
   private pendingTimers: number[] = [];
   private profile: VoiceProfile = 'studio-gadis';
   private browserVoiceURI: string = '';
+  private speedPreset: VoiceSpeedPreset = 'normal';
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -83,6 +95,10 @@ class VoiceNarrator {
           this.profile = saved;
         }
         this.browserVoiceURI = localStorage.getItem(STORAGE_BROWSER_VOICE_KEY) ?? '';
+        const savedSpeed = localStorage.getItem(STORAGE_SPEED_KEY) as VoiceSpeedPreset | null;
+        if (savedSpeed === 'relaxed' || savedSpeed === 'normal' || savedSpeed === 'brisk') {
+          this.speedPreset = savedSpeed;
+        }
       } catch {
         // Ignore storage errors
       }
@@ -93,6 +109,34 @@ class VoiceNarrator {
         };
       }
     }
+  }
+
+  public getSpeedPreset(): VoiceSpeedPreset {
+    return this.speedPreset;
+  }
+
+  public setSpeedPreset(preset: VoiceSpeedPreset) {
+    this.speedPreset = preset;
+    try {
+      localStorage.setItem(STORAGE_SPEED_KEY, preset);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private getAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return null;
+    if (!this.audioCtx) {
+      this.audioCtx = new Ctx();
+    }
+    if (this.audioCtx.state === 'suspended') {
+      this.audioCtx.resume().catch(() => {});
+    }
+    return this.audioCtx;
   }
 
   public getProfile(): VoiceProfile {
@@ -153,8 +197,19 @@ class VoiceNarrator {
     }
     this.pendingTimers = [];
 
+    for (const node of this.activeNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Ignore
+      }
+    }
+    this.activeNodes = [];
+
     if (this.activeAudio) {
       try {
+        this.activeAudio.onended = null;
+        this.activeAudio.onerror = null;
         this.activeAudio.pause();
         this.activeAudio.currentTime = 0;
       } catch {
@@ -181,25 +236,101 @@ class VoiceNarrator {
     });
   }
 
+  /**
+   * Plays a studio neural clip through HTMLAudioElement (preserving natural vocal pitch
+   * at every speed preset) routed through a gentle warm-podcast Web Audio EQ chain
+   * to soften harsh AI TTS sibilance and add cozy warmth.
+   */
   private playStudioClip(
     folder: 'gadis' | 'ardi',
     clipId: string,
     token: number
   ): Promise<boolean> {
     if (typeof window === 'undefined' || !clipId) return Promise.resolve(false);
+    const url = `/audio/vo/${folder}/${clipId}.mp3?v=2`;
+    const playbackRate = SPEED_PRESET_RATE[this.speedPreset] ?? 1.04;
+
     return new Promise((resolve) => {
       if (this.playToken !== token) {
         resolve(false);
         return;
       }
-      const audio = new Audio(`/audio/vo/${folder}/${clipId}.mp3`);
-      audio.volume = 0.94;
+
+      const audio = new Audio(url);
+      audio.volume = 0.9;
+      audio.playbackRate = playbackRate;
+      const pitchAudio = audio as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+      };
+      pitchAudio.preservesPitch = true;
+      pitchAudio.webkitPreservesPitch = true;
+      pitchAudio.mozPreservesPitch = true;
+
+      const nodes: AudioNode[] = [];
+      try {
+        const ctx = this.getAudioContext();
+        if (ctx) {
+          const source = ctx.createMediaElementSource(audio);
+
+          // Cozy warm-podcast EQ chain: softens bright TTS glare & adds velvety warmth
+          const warmth = ctx.createBiquadFilter();
+          warmth.type = 'lowshelf';
+          warmth.frequency.value = 230;
+          warmth.gain.value = 2.6;
+
+          const deHarsh = ctx.createBiquadFilter();
+          deHarsh.type = 'peaking';
+          deHarsh.frequency.value = 2900;
+          deHarsh.Q.value = 1.25;
+          deHarsh.gain.value = -3.2;
+
+          const silkTop = ctx.createBiquadFilter();
+          silkTop.type = 'highshelf';
+          silkTop.frequency.value = 4600;
+          silkTop.gain.value = -5.8;
+
+          const gain = ctx.createGain();
+          const now = ctx.currentTime;
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.92, now + 0.025);
+
+          source.connect(warmth);
+          warmth.connect(deHarsh);
+          deHarsh.connect(silkTop);
+          silkTop.connect(gain);
+          gain.connect(ctx.destination);
+
+          nodes.push(source, warmth, deHarsh, silkTop, gain);
+          this.activeNodes = nodes;
+        }
+      } catch {
+        // Gracefully fall back to direct HTMLAudioElement output
+      }
+
       this.activeAudio = audio;
 
-      const finish = (ok: boolean) => {
+      const cleanup = () => {
+        for (const node of nodes) {
+          try {
+            node.disconnect();
+          } catch {
+            // Ignore
+          }
+        }
+        if (this.activeNodes === nodes) {
+          this.activeNodes = [];
+        }
         if (this.activeAudio === audio) {
           this.activeAudio = null;
         }
+      };
+
+      const finish = (ok: boolean) => {
+        audio.onended = null;
+        audio.onerror = null;
+        cleanup();
         resolve(ok);
       };
 
@@ -241,9 +372,9 @@ class VoiceNarrator {
           const utter = new SpeechSynthesisUtterance(chunk);
           utter.lang = 'id-ID';
           // Keep pitch at 1.0 (no robotic metallic pitch shifting!) & gentle natural rate
-          utter.pitch = best?.quality === 'natural' ? 0.98 : 1.0;
-          utter.rate = best?.quality === 'natural' ? 0.94 : 0.96;
-          utter.volume = 0.95;
+          utter.pitch = best?.quality === 'natural' ? 0.96 : 1.0;
+          utter.rate = (best?.quality === 'natural' ? 1.06 : 1.08) * (SPEED_PRESET_RATE[this.speedPreset] ?? 1.04);
+          utter.volume = 0.9;
           if (best) {
             utter.voice = best.voice;
           }
@@ -256,7 +387,7 @@ class VoiceNarrator {
       });
 
       if (i < chunks.length - 1) {
-        const alive = await this.delay(240, token);
+        const alive = await this.delay(140, token);
         if (!alive) return;
       }
     }
@@ -282,7 +413,7 @@ class VoiceNarrator {
     // Optional soft atmospheric chime before narrator enters
     if (options.cue) {
       soundEngine.play(options.cue, true);
-      const stillActive = await this.delay(180, token);
+      const stillActive = await this.delay(115, token);
       if (!stillActive) return;
     }
 
@@ -304,7 +435,7 @@ class VoiceNarrator {
       }
 
       if (i < entries.length - 1) {
-        const alive = await this.delay(340, token);
+        const alive = await this.delay(180, token);
         if (!alive) return;
       }
     }

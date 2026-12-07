@@ -4,6 +4,7 @@ import {
   narrator,
   type RankedBrowserVoice,
   type VoiceProfile,
+  type VoiceSpeedPreset,
 } from '../engine/narrator';
 import { GENERAL_SCRIPTS } from '../engine/narratorScripts';
 
@@ -24,15 +25,15 @@ const PROFILES: Array<{
 }> = [
   {
     id: 'studio-gadis',
-    name: 'Gadis — Lembut & Natural',
+    name: 'Gadis — Soft & Santai',
     badge: 'Rekomendasi',
-    desc: 'Suara narator studio yang halus, hangat, dan mengalir alami — tidak terdengar kaku atau seperti robot.',
+    desc: 'Suara narator wanita yang hangat, halus, dan ngobrol santai — dibalut warm EQ supaya lembut di telinga.',
   },
   {
     id: 'studio-ardi',
-    name: 'Ardi — Tenang & Hangat',
+    name: 'Ardi — Hangat & Relaks',
     badge: 'Studio Pria',
-    desc: 'Suara narator pria dengan tempo santai dan intonasi dalam yang cocok untuk suasana desa berkabut.',
+    desc: 'Suara narator pria bernada rendah yang kalem dan mengalir cepat tanpa terasa kaku.',
   },
   {
     id: 'browser',
@@ -51,6 +52,9 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   onClose,
 }) => {
   const [browserVoices, setBrowserVoices] = useState<RankedBrowserVoice[]>([]);
+  const [speedPreset, setSpeedPreset] = useState<VoiceSpeedPreset>(() =>
+    narrator.getSpeedPreset()
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -153,6 +157,40 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* Tempo / Kecepatan Bicara */}
+        <div className="rounded-2xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/65 p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[#f0b45a]">Tempo Bicara</span>
+            <span className="text-[11px] text-[#e9e6f4]/60">Warm Soft EQ Aktif</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                ['relaxed', 'Kalem'],
+                ['normal', 'Santai'],
+                ['brisk', 'Cepat'],
+              ] as Array<[VoiceSpeedPreset, string]>
+            ).map(([preset, label]) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  setSpeedPreset(preset);
+                  narrator.setSpeedPreset(preset);
+                  handleTest(voiceProfile);
+                }}
+                className={`min-h-[38px] rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                  speedPreset === preset
+                    ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#fde68a]'
+                    : 'border-[#e9e6f4]/15 bg-[#120d26] text-[#e9e6f4]/75 hover:border-[#f0b45a]/45'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {voiceProfile === 'browser' && (

@@ -19,13 +19,13 @@ OUT_BASE = ROOT / "public" / "audio" / "vo"
 PROFILES = {
     "gadis": {
         "voice": "id-ID-GadisNeural",
-        "rate": "-7%",
-        "pitch": "-1Hz",
+        "rate": "+10%",
+        "pitch": "-3Hz",
     },
     "ardi": {
         "voice": "id-ID-ArdiNeural",
-        "rate": "-6%",
-        "pitch": "-2Hz",
+        "rate": "+9%",
+        "pitch": "-4Hz",
     },
 }
 
@@ -61,20 +61,42 @@ async def generate_one(
     if out_file.exists() and out_file.stat().st_size > 0 and "--force" not in sys.argv:
         return
 
-    async with sem:
-        communicate = edge_tts.Communicate(
-            text=text,
-            voice=cfg["voice"],
-            rate=cfg["rate"],
-            pitch=cfg["pitch"],
-        )
-        await communicate.save(str(out_file))
+    tmp_file = out_dir / f"{clip_id}.mp3.tmp"
+    last_err: Exception | None = None
+    for attempt in range(1, 5):
+        try:
+            async with sem:
+                communicate = edge_tts.Communicate(
+                    text=text,
+                    voice=cfg["voice"],
+                    rate=cfg["rate"],
+                    pitch=cfg["pitch"],
+                )
+                await communicate.save(str(tmp_file))
+            if tmp_file.exists() and tmp_file.stat().st_size > 0:
+                tmp_file.replace(out_file)
+                return
+        except Exception as err:
+            last_err = err
+            if tmp_file.exists():
+                tmp_file.unlink(missing_ok=True)
+            await asyncio.sleep(1.2 * attempt)
+
+    raise RuntimeError(f"Failed generating {profile_name}/{clip_id}: {last_err}")
 
 
 async def main() -> None:
     entries = parse_entries()
+    prefix = None
+    if "--prefix" in sys.argv:
+        idx = sys.argv.index("--prefix")
+        if idx + 1 < len(sys.argv):
+            prefix = sys.argv[idx + 1]
+    if prefix:
+        entries = [(cid, txt) for cid, txt in entries if cid.startswith(prefix)]
+
     print(f"Found {len(entries)} narrator script clips.")
-    sem = asyncio.Semaphore(5)
+    sem = asyncio.Semaphore(3)
     tasks = []
     for profile_name, cfg in PROFILES.items():
         for clip_id, text in entries:

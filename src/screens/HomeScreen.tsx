@@ -3,13 +3,19 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Compass,
+  Crown,
+  Eye,
+  Flame,
   Globe,
   GraduationCap,
   Headphones,
   Layers,
+  Lock,
   Moon,
   Play,
-  Sliders,
+  Shield,
+  Smartphone,
   Sparkles,
   Square,
   Sun,
@@ -43,7 +49,7 @@ const VOICE_LABEL: Record<VoiceProfile, string> = {
   browser: 'Browser',
 };
 
-const STEP_ICONS = [Sliders, Layers, Moon, Sun, Vote, Trophy];
+const STEP_ICONS = [Compass, Layers, Moon, Sun, Vote, Trophy];
 
 const VoiceWaveBars: React.FC = () => (
   <span className="inline-flex items-end gap-[2.5px] h-3.5" aria-hidden="true">
@@ -273,10 +279,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </section>
 
-      {/* Interactive Tutorial Cara Bermain (Panduan Visual 2 Kolom + Voice Tutor) */}
+      {/* Interactive Tutorial: Penjelasan Game & Alur Main (Visual 2 Kolom + Voice Tutor) */}
       <section
         id="tutorial-section"
-        aria-label="Tutorial Cara Bermain Desa Kabut"
+        aria-label="Penjelasan Game dan Cara Bermain Desa Kabut"
         className="rounded-3xl border border-[#f0b45a]/25 bg-[#0b0a1a]/76 backdrop-blur-md p-4 sm:p-6 space-y-4 shadow-2xl"
       >
         {/* Tutorial Header + Mode Switcher */}
@@ -287,10 +293,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
             <div>
               <h2 className="font-storybook text-2xl sm:text-3xl text-[#e9e6f4] leading-tight">
-                Tutorial Cara Bermain
+                Mengenal &amp; Cara Main Desa Kabut
               </h2>
               <p className="text-xs text-[#e9e6f4]/72 mt-0.5">
-                Baru pertama kali main? Baca panduan singkat atau dengarkan Voice Tutor sebelum mulai.
+                Penjelasan lengkap konsep permainan, kubu tim, alur ronde, dan aturan penting.
               </p>
             </div>
           </div>
@@ -307,7 +313,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Panduan</span>
+              <span>Penjelasan</span>
             </button>
             <button
               type="button"
@@ -344,7 +350,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               ) : (
                 <>
                   <Volume2 className="w-4 h-4" />
-                  <span>Putar Tutor Suara</span>
+                  <span>Dengarkan Penjelasan</span>
                 </>
               )}
             </button>
@@ -354,14 +360,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {isPlayingTutor && <VoiceWaveBars />}
                 <span className="truncate">
                   {isPlayingTutor
-                    ? `Langkah ${activeStep.stepNumber}/6: ${activeStep.title}`
-                    : `Narator ${VOICE_LABEL[voiceProfile]} siap menjelaskan 6 langkah`}
+                    ? `Bagian ${activeStep.stepNumber}/6: ${activeStep.title}`
+                    : `Narator ${VOICE_LABEL[voiceProfile]} siap menjelaskan game ini`}
                 </span>
               </div>
               <p className="text-[11px] text-[#e9e6f4]/70 truncate">
                 {isPlayingTutor
-                  ? 'Kartu langkah yang sedang dibacakan otomatis disorot'
-                  : 'Cocok diputar bareng teman sebelum membagikan kartu'}
+                  ? 'Kartu yang sedang dibacakan otomatis disorot'
+                  : 'Putar bareng teman sebelum main agar semua paham aturannya'}
               </p>
             </div>
           </div>
@@ -375,68 +381,174 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </div>
 
-        {/* TAB 1: Panduan Visual (Responsive 2-Column Card Grid: 1 baris 2 card!) */}
+        {/* TAB 1: Penjelasan Game Lengkap + Alur Ronde 2 Kolom */}
         {tutorTab === 'guide' ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
-            {TUTORIAL_SCRIPTS.map((step, idx) => {
-              const Icon = STEP_ICONS[idx] ?? Sparkles;
-              const isCurrent = isPlayingTutor && activeTutorIdx === idx;
+          <div className="space-y-4">
+            {/* Gambaran Umum Game + 3 Kubu Tim */}
+            <div className="rounded-2xl border border-[#e9e6f4]/14 bg-[#120d26]/85 p-3.5 sm:p-4 space-y-3">
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-[#f0b45a] font-semibold">
+                  Gambaran Permainan
+                </p>
+                <p className="text-xs sm:text-sm text-[#e9e6f4]/88 leading-relaxed">
+                  <strong>Desa Kabut</strong> adalah game <em>social deduction</em> (Werewolf)
+                  tentang menyamar, membaca gelagat teman, dan adu argumen. Setiap pemain mendapat{' '}
+                  <strong>peran rahasia</strong>. Di <strong>Malam Hari</strong> para pemangsa dan
+                  peran khusus beraksi diam-diam; di <strong>Siang Hari</strong> seluruh desa
+                  berdiskusi lalu voting untuk menyingkirkan tersangka!
+                </p>
+              </div>
 
-              return (
-                <article
-                  key={step.id}
-                  className={`rounded-2xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 transition-all min-w-0 ${
-                    isCurrent
-                      ? 'border-[#f0b45a] bg-[#2a1650]/85 ring-1 ring-[#f0b45a]/70 shadow-[0_0_24px_rgba(240,180,90,0.22)]'
-                      : 'border-[#e9e6f4]/14 bg-[#120d26]/80 hover:border-[#f0b45a]/40'
-                  }`}
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#2a1650] border border-[#f0b45a]/40 flex items-center justify-center text-[#f0b45a] shrink-0">
-                          <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                        </span>
-                        <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#f0b45a] truncate">
-                          0{step.stepNumber} • {step.badge}
-                        </span>
-                      </div>
-                      {isCurrent && <VoiceWaveBars />}
-                    </div>
-
-                    <h3 className="font-storybook text-base sm:text-xl text-[#e9e6f4] leading-snug">
-                      {step.title}
-                    </h3>
-
-                    <p className="text-[11px] sm:text-xs text-[#e9e6f4]/78 leading-relaxed">
-                      {step.shortGuide}
-                    </p>
+              {/* 3 Kubu Utama */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="rounded-xl border border-[#2dd4bf]/35 bg-[#2dd4bf]/10 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#5eead4]">
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span>Tim Warga</span>
                   </div>
+                  <p className="text-[11px] text-[#e9e6f4]/80 leading-relaxed">
+                    Mayoritas warga (dibantu Peramal, Dokter, Pemburu, Kepala Desa). Menang jika{' '}
+                    <strong>semua ancaman tersingkir</strong>.
+                  </p>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={() => playSingleStep(idx)}
-                    className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                <div className="rounded-xl border border-[#c2284b]/45 bg-[#c2284b]/14 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#fda4af]">
+                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <span>Tim Werewolf</span>
+                  </div>
+                  <p className="text-[11px] text-[#e9e6f4]/80 leading-relaxed">
+                    Pemangsa yang saling mengenal, berburu tiap malam, dan berpura-pura jadi warga.
+                    Menang saat <strong>jumlahnya menyamai/melebihi warga</strong>.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#c084fc]/40 bg-[#c084fc]/12 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#e9d5ff]">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>Tim Netral</span>
+                  </div>
+                  <p className="text-[11px] text-[#e9e6f4]/80 leading-relaxed">
+                    Punya misi rahasia sendiri (misal Si Bodoh ingin divoting mati, atau Pembunuh
+                    Berantai bertahan jadi satu-satunya yang hidup).
+                  </p>
+                </div>
+              </div>
+
+              {/* 2 Cara Main (2 Kolom) */}
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="rounded-xl border border-[#e9e6f4]/14 bg-[#0b0a1a]/70 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#fde68a]">
+                    <Smartphone className="w-3.5 h-3.5 text-[#f0b45a] shrink-0" />
+                    <span>Satu Device (Offline)</span>
+                  </div>
+                  <p className="text-[11px] text-[#e9e6f4]/72 leading-snug">
+                    1 HP dioper bergantian buat nongkrong bareng, dipandu narator suara otomatis.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#e9e6f4]/14 bg-[#0b0a1a]/70 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#fde68a]">
+                    <Globe className="w-3.5 h-3.5 text-[#f0b45a] shrink-0" />
+                    <span>Mode Online (HP Sendiri)</span>
+                  </div>
+                  <p className="text-[11px] text-[#e9e6f4]/72 leading-snug">
+                    Gabung kode room 4 huruf, rebutan kartu live, &amp; chat rahasia sesama
+                    Werewolf.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 6 Alur Permainan (2 Kolom) */}
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+              {TUTORIAL_SCRIPTS.map((step, idx) => {
+                const Icon = STEP_ICONS[idx] ?? Sparkles;
+                const isCurrent = isPlayingTutor && activeTutorIdx === idx;
+
+                return (
+                  <article
+                    key={step.id}
+                    className={`rounded-2xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 transition-all min-w-0 ${
                       isCurrent
-                        ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
-                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/65 text-[#fde68a] hover:border-[#f0b45a]/50'
+                        ? 'border-[#f0b45a] bg-[#2a1650]/85 ring-1 ring-[#f0b45a]/70 shadow-[0_0_24px_rgba(240,180,90,0.22)]'
+                        : 'border-[#e9e6f4]/14 bg-[#120d26]/80 hover:border-[#f0b45a]/40'
                     }`}
                   >
-                    {isCurrent ? (
-                      <>
-                        <Square className="w-3 h-3 fill-current" />
-                        <span>Berhenti</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="w-3.5 h-3.5" />
-                        <span>Dengarkan</span>
-                      </>
-                    )}
-                  </button>
-                </article>
-              );
-            })}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#2a1650] border border-[#f0b45a]/40 flex items-center justify-center text-[#f0b45a] shrink-0">
+                            <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </span>
+                          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#f0b45a] truncate">
+                            0{step.stepNumber} • {step.badge}
+                          </span>
+                        </div>
+                        {isCurrent && <VoiceWaveBars />}
+                      </div>
+
+                      <h3 className="font-storybook text-base sm:text-xl text-[#e9e6f4] leading-snug">
+                        {step.title}
+                      </h3>
+
+                      <p className="text-[11px] sm:text-xs text-[#e9e6f4]/78 leading-relaxed">
+                        {step.shortGuide}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => playSingleStep(idx)}
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        isCurrent
+                          ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
+                          : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/65 text-[#fde68a] hover:border-[#f0b45a]/50'
+                      }`}
+                    >
+                      {isCurrent ? (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>Berhenti</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>Dengarkan</span>
+                        </>
+                      )}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Fitur & Aturan Penting */}
+            <div className="rounded-2xl border border-[#f0b45a]/22 bg-[#2a1650]/40 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5 text-[11px] text-[#e9e6f4]/82">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0b0a1a]/70 border border-[#e9e6f4]/14">
+                  <Eye className="w-3 h-3 text-[#f0b45a]" />
+                  Ikon mata = intip/tutup peran
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0b0a1a]/70 border border-[#e9e6f4]/14">
+                  <Lock className="w-3 h-3 text-[#f0b45a]" />
+                  Timer diatur di awal &amp; anti-skip
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0b0a1a]/70 border border-[#e9e6f4]/14">
+                  <Crown className="w-3 h-3 text-[#f0b45a]" />
+                  Kepala Desa penentu saat seri
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleActionWithStop(onOpenRoleGuide)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#f0b45a]/50 bg-[#2a1650]/90 text-xs font-semibold text-[#fde68a] hover:border-[#f0b45a] transition inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#f0b45a]" />
+                <span>Lihat Detail 20 Peran</span>
+              </button>
+            </div>
           </div>
         ) : (
           /* TAB 2: Fokus Mode Voice Tutor Interaktif */
@@ -537,7 +649,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </span>
         </div>
         <p className="text-xs text-[#e9e6f4]/50">
-          Desa Kabut v1.2 • Berjalan penuh tanpa internet
+          Desa Kabut v1.2 • Mode Satu Device Offline &amp; Mode Online Realtime
         </p>
       </footer>
     </div>
