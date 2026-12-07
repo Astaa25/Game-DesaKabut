@@ -16,6 +16,7 @@ import { GENERAL_SCRIPTS, pickScriptEntry } from '../engine/narratorScripts';
 import { ROLES } from '../engine/roles';
 import type { DeathRecord, GameState, NightEventLog } from '../engine/types';
 import { RoleSummaryBadge } from '../components/RoleVisuals';
+import { KillDeathOverlay, type KillDeathKind } from '../components/KillDeathEffects';
 
 interface MorningScreenProps {
   gameState: GameState;
@@ -24,6 +25,7 @@ interface MorningScreenProps {
   pendingHunterId: string | null;
   soundEnabled: boolean;
   humanNarrator: boolean;
+  fastMode: boolean;
   voiceProfile: VoiceProfile;
   browserVoiceURI: string;
   onHunterShoot: (hunterId: string, targetId: string) => void;
@@ -38,6 +40,7 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
   pendingHunterId,
   soundEnabled,
   humanNarrator,
+  fastMode,
   voiceProfile,
   browserVoiceURI,
   onHunterShoot,
@@ -45,6 +48,23 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
   onGoToEnd,
 }) => {
   const [hunterTargetId, setHunterTargetId] = useState<string | null>(null);
+  const [cinematic, setCinematic] = useState<{
+    kind: KillDeathKind;
+    title: string;
+    subtitle: string;
+    victimNames: string[];
+  } | null>(() => {
+    if (nightDeaths.length === 0) return null;
+    const names = nightDeaths
+      .map((d) => gameState.players.find((p) => p.id === d.playerId)?.name)
+      .filter((n): n is string => Boolean(n));
+    return {
+      kind: 'wolf-kill',
+      title: 'Serangan Semalam!',
+      subtitle: `${nightDeaths.length} warga ditemukan gugur di balik kabut pagi ini.`,
+      victimNames: names,
+    };
+  });
   const alivePlayers = getAlivePlayers(gameState);
   const pendingHunter = pendingHunterId
     ? gameState.players.find((p) => p.id === pendingHunterId)
@@ -103,6 +123,17 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
 
   return (
     <div className="max-w-lg mx-auto px-4 py-6 min-h-dvh flex flex-col justify-between anim-mist-wipe">
+      {cinematic && (
+        <KillDeathOverlay
+          kind={cinematic.kind}
+          title={cinematic.title}
+          subtitle={cinematic.subtitle}
+          victimNames={cinematic.victimNames}
+          soundEnabled={soundEnabled}
+          fastMode={fastMode}
+          onFinish={() => setCinematic(null)}
+        />
+      )}
       <div className="flex items-center justify-between text-xs text-[#e9e6f4]/80">
         <span className="px-3 py-1 rounded-full border border-[#f0b45a]/40 bg-[#0b0a1a]/60 inline-flex items-center gap-1.5">
           <Sun className="w-3.5 h-3.5 text-[#f0b45a]" />
@@ -128,13 +159,14 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
 
           {nightDeaths.length > 0 && (
             <div className="space-y-2.5 pt-2 text-left">
-              {nightDeaths.map((d) => {
+              {nightDeaths.map((d, idx) => {
                 const p = gameState.players.find((pl) => pl.id === d.playerId);
                 if (!p) return null;
                 return (
                   <div
                     key={`${d.playerId}-${d.cause}`}
-                    className="rounded-2xl border border-[#c2284b]/55 bg-[#c2284b]/15 p-3.5 flex items-center justify-between gap-2"
+                    style={{ animationDelay: `${idx * 120}ms` }}
+                    className="anim-victim-reveal rounded-2xl border border-[#c2284b]/60 bg-[#c2284b]/18 p-3.5 flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Skull className="w-5 h-5 text-[#fda4af] shrink-0" />
@@ -224,6 +256,14 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
               disabled={!hunterTargetId}
               onClick={() => {
                 if (hunterTargetId) {
+                  const targetName =
+                    alivePlayers.find((p) => p.id === hunterTargetId)?.name ?? '';
+                  setCinematic({
+                    kind: 'hunter-shot',
+                    title: 'Tembakan Pemburu!',
+                    subtitle: `${pendingHunter.name} melepaskan tembakan terakhirnya.`,
+                    victimNames: targetName ? [targetName] : [],
+                  });
                   onHunterShoot(pendingHunter.id, hunterTargetId);
                   setHunterTargetId(null);
                 }

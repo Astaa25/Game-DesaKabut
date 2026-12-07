@@ -151,6 +151,12 @@ export const convexApi = {
       void
     >('rooms:submitNightAction'),
 
+    sendWolfMessage: makeFunctionReference<
+      'mutation',
+      { code: string; sessionId: string; text: string },
+      void
+    >('rooms:sendWolfMessage'),
+
     resolveNightPhase: makeFunctionReference<
       'mutation',
       { code: string; sessionId: string },

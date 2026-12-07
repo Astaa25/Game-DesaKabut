@@ -24,6 +24,7 @@ import { soundEngine } from '../engine/soundEffects';
 import type { GameState, VoteResolutionResult } from '../engine/types';
 import { WaitingMoonPips } from '../components/LoadingOverlays';
 import { RoleSummaryBadge } from '../components/RoleVisuals';
+import { KillDeathOverlay, type KillDeathKind } from '../components/KillDeathEffects';
 
 export interface SecretVoteSummary {
   votesByTarget: Record<string, number>;
@@ -39,6 +40,7 @@ interface VotingScreenProps {
   pendingHunterId: string | null;
   soundEnabled: boolean;
   humanNarrator: boolean;
+  fastMode: boolean;
   voiceProfile: VoiceProfile;
   browserVoiceURI: string;
   onSubmitVote: (summary: SecretVoteSummary) => void;
@@ -54,6 +56,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
   pendingHunterId,
   soundEnabled,
   humanNarrator,
+  fastMode,
   voiceProfile,
   browserVoiceURI,
   onSubmitVote,
@@ -79,8 +82,33 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
   const [kepalaChoiceId, setKepalaChoiceId] = useState<string | null>(null);
   const [abstainCount, setAbstainCount] = useState(0);
 
-  // Pending Pemburu target
+  // Pending Pemburu target & execution kill cinematic
   const [hunterTargetId, setHunterTargetId] = useState<string | null>(null);
+  const [cinematic, setCinematic] = useState<{
+    kind: KillDeathKind;
+    title: string;
+    subtitle: string;
+    victimNames: string[];
+  } | null>(null);
+  const shownExecIdRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      voteResult?.executedPlayerId &&
+      shownExecIdRef.current !== voteResult.executedPlayerId
+    ) {
+      shownExecIdRef.current = voteResult.executedPlayerId;
+      const target = gameState.players.find((p) => p.id === voteResult.executedPlayerId);
+      if (target) {
+        setCinematic({
+          kind: 'execution',
+          title: `${target.name} Dieksekusi!`,
+          subtitle: 'Keputusan suara terbanyak Desa Kabut telah dijatuhkan.',
+          victimNames: [target.name],
+        });
+      }
+    }
+  }, [voteResult?.executedPlayerId, gameState.players]);
 
   const narratorOpts = useMemo(
     () => ({
@@ -212,6 +240,17 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
     return (
       <div className="max-w-lg mx-auto px-4 py-6 min-h-dvh flex flex-col justify-between anim-mist-wipe">
+        {cinematic && (
+          <KillDeathOverlay
+            kind={cinematic.kind}
+            title={cinematic.title}
+            subtitle={cinematic.subtitle}
+            victimNames={cinematic.victimNames}
+            soundEnabled={soundEnabled}
+            fastMode={fastMode}
+            onFinish={() => setCinematic(null)}
+          />
+        )}
         <div className="flex items-center justify-between text-xs text-[#e9e6f4]/75">
           <span className="px-3 py-1 rounded-full border border-[#e9e6f4]/20 bg-[#0b0a1a]/65">
             Hasil Voting Rahasia • Hari ke-{gameState.round}
@@ -225,7 +264,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
         <main className="my-auto py-5 space-y-4">
           {/* Primary Verdict Card */}
-          <section className="rounded-3xl border border-[#e9e6f4]/18 bg-[#0b0a1a]/88 backdrop-blur-md p-6 text-center space-y-4 shadow-2xl">
+          <section className="anim-victim-reveal rounded-3xl border border-[#e9e6f4]/18 bg-[#0b0a1a]/88 backdrop-blur-md p-6 text-center space-y-4 shadow-2xl">
             <div
               className={`w-16 h-16 mx-auto rounded-2xl border flex items-center justify-center ${
                 executed
@@ -383,6 +422,14 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 disabled={!hunterTargetId}
                 onClick={() => {
                   if (hunterTargetId) {
+                    const targetName =
+                      alivePlayers.find((p) => p.id === hunterTargetId)?.name ?? '';
+                    setCinematic({
+                      kind: 'hunter-shot',
+                      title: 'Tembakan Pemburu!',
+                      subtitle: `${pendingHunter.name} melepaskan tembakan balasannya.`,
+                      victimNames: targetName ? [targetName] : [],
+                    });
                     onHunterShoot(pendingHunter.id, hunterTargetId);
                     setHunterTargetId(null);
                   }

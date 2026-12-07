@@ -554,12 +554,14 @@ export const App: React.FC = () => {
 
         {screen === 'morning' && gameState && (
           <MorningScreen
+            key={`morning-${gameState.round}`}
             gameState={gameState}
             nightDeaths={nightDeaths}
             nightEvents={nightEvents}
             pendingHunterId={pendingHunterId}
             soundEnabled={soundEnabled}
             humanNarrator={humanNarrator}
+            fastMode={fastMode}
             voiceProfile={voiceProfile}
             browserVoiceURI={browserVoiceURI}
             onHunterShoot={handleMorningHunterShot}
@@ -581,6 +583,7 @@ export const App: React.FC = () => {
             pendingHunterId={pendingHunterId}
             soundEnabled={soundEnabled}
             humanNarrator={humanNarrator}
+            fastMode={fastMode}
             voiceProfile={voiceProfile}
             browserVoiceURI={browserVoiceURI}
             onSubmitVote={handleSubmitVote}

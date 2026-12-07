@@ -9,7 +9,10 @@ export type SoundCue =
   | 'blood-pulse'
   | 'dawn-chime'
   | 'vote-lock'
-  | 'vote-reveal';
+  | 'vote-reveal'
+  | 'kill-slash'
+  | 'death-toll'
+  | 'card-grab';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -69,10 +72,53 @@ class SoundEngine {
           this.playTone(ctx, 196, now, 0.9, 0.065, 'triangle');
           this.playTone(ctx, 293.66, now + 0.06, 0.85, 0.04, 'sine');
           break;
+
+        case 'kill-slash':
+          // Swift crimson claw strike sweep + low visceral thump
+          this.playSweep(ctx, 880, 140, now, 0.24, 0.075, 'sawtooth');
+          this.playSweep(ctx, 640, 95, now + 0.09, 0.28, 0.06, 'triangle');
+          this.playTone(ctx, 72, now + 0.06, 0.65, 0.09, 'sine');
+          break;
+
+        case 'death-toll':
+          // Solemn deep village death bell
+          this.playTone(ctx, 130.81, now, 1.45, 0.085, 'sine');
+          this.playTone(ctx, 155.56, now + 0.04, 1.35, 0.045, 'triangle');
+          this.playTone(ctx, 65.41, now + 0.08, 1.5, 0.07, 'sine');
+          break;
+
+        case 'card-grab':
+          this.playSweep(ctx, 320, 620, now, 0.11, 0.045, 'sine');
+          break;
       }
     } catch {
       // Ignore Web Audio errors on locked contexts
     }
+  }
+
+  private playSweep(
+    ctx: AudioContext,
+    startFreq: number,
+    endFreq: number,
+    startTime: number,
+    duration: number,
+    peakGain: number,
+    type: OscillatorType
+  ) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, startTime);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), startTime + duration);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.02);
   }
 
   private playTone(

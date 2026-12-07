@@ -69,5 +69,14 @@ export default defineSchema({
   })
     .index('by_room_round', ['roomId', 'round'])
     .index('by_room_round_session', ['roomId', 'round', 'sessionId']),
+
+  wolfMessages: defineTable({
+    roomId: v.id('rooms'),
+    round: v.number(),
+    senderSessionId: v.string(),
+    senderName: v.string(),
+    text: v.string(),
+    createdAt: v.number(),
+  }).index('by_room_round', ['roomId', 'round']),
 });
 

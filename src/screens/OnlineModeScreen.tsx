@@ -8,17 +8,20 @@ import {
   Copy,
   Crown,
   Eye,
+  EyeOff,
   Flame,
   Gavel,
   Globe,
   Heart,
   Lock,
   LogOut,
+  MessageCircle,
   Minus,
   Moon,
   Play,
   Plus,
   RotateCcw,
+  Send,
   Share2,
   Shield,
   Skull,
@@ -31,8 +34,13 @@ import {
   Wand2,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import type { AtmosphereMood } from '../components/AtmosphereBackground';
+import {
+  KillDeathOverlay,
+  type KillDeathKind,
+} from '../components/KillDeathEffects';
 import {
   LoadingOverlay,
   type LoadingOverlayKind,
@@ -80,6 +88,13 @@ interface OnlineModeScreenProps {
   onMoodChange: (mood: AtmosphereMood) => void;
   onBackHome: () => void;
 }
+
+const WOLF_QUICK_PHRASES = [
+  'Incar ini!',
+  'Setuju!',
+  'Ganti target?',
+  'Hati-hati Dokter',
+];
 
 function usePhaseCountdown(phaseEndsAt: number | null): number | null {
   const [secLeft, setSecLeft] = useState<number | null>(() =>
@@ -270,6 +285,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   const pickCardMut = useMutation(convexApi.rooms.pickCard);
   const beginNightMut = useMutation(convexApi.rooms.beginNightFromPicking);
   const submitNightMut = useMutation(convexApi.rooms.submitNightAction);
+  const sendWolfMsgMut = useMutation(convexApi.rooms.sendWolfMessage);
   const resolveNightMut = useMutation(convexApi.rooms.resolveNightPhase);
   const submitHunterMut = useMutation(convexApi.rooms.submitHunterShot);
   const startVotingMut = useMutation(convexApi.rooms.startVoting);
@@ -286,10 +302,21 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     title?: string;
     subtitle?: string;
   } | null>(null);
+  const [killCinematic, setKillCinematic] = useState<{
+    kind: KillDeathKind;
+    title: string;
+    subtitle?: string;
+    victimNames?: string[];
+  } | null>(null);
+
+  // Privacy Eye Toggle (DEFAULT HIDDEN so nobody peeking sees your role!)
+  const [roleVisible, setRoleVisible] = useState(false);
+  const [roleSheetOpen, setRoleSheetOpen] = useState(false);
 
   // Picking card local UI state
-  const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [cardFlipped, setCardFlipped] = useState(false);
+  const [hidePickedCard, setHidePickedCard] = useState(false);
+  const [grabbingSlot, setGrabbingSlot] = useState<number | null>(null);
 
   // Night action local selection state
   const [nightTargets, setNightTargets] = useState<string[]>([]);
@@ -298,11 +325,17 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   const [witchHealId, setWitchHealId] = useState<string | null>(null);
   const [witchPoisonId, setWitchPoisonId] = useState<string | null>(null);
 
+  // Werewolf private chat input
+  const [wolfMsgInput, setWolfMsgInput] = useState('');
+  const wolfChatEndRef = useRef<HTMLDivElement | null>(null);
+
   // Voting & hunter local selection
   const [voteChoice, setVoteChoice] = useState<string | 'abstain' | null>(null);
   const [hunterChoice, setHunterChoice] = useState<string | null>(null);
 
   const prevStatusRef = useRef<string | null>(null);
+  const prevAliveRef = useRef<boolean>(true);
+  const prevDeathCountRef = useRef<number>(0);
   const secLeft = usePhaseCountdown(room?.phaseEndsAt ?? null);
 
   // Keep player alive / detect host failover via heartbeat every 12s
@@ -314,6 +347,25 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     return () => window.clearInterval(id);
   }, [code, sessionId, heartbeatMut]);
 
+  // Auto-scroll wolf chat to newest message
+  useEffect(() => {
+    wolfChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [room?.me?.wolfChat?.length]);
+
+  // Hydrate wolf draft selections when reconnecting into Night phase
+  useEffect(() => {
+    if (
+      room?.status === 'night' &&
+      room.me &&
+      room.me.myWolfDraftTargets.length > 0 &&
+      nightTargets.length === 0
+    ) {
+      setNightTargets(room.me.myWolfDraftTargets);
+      setAlfaConvert(room.me.myWolfDraftAlfaConvert);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.status, room?.round]);
+
   // Helper: should this device play general Voice Over according to PRD 6.3 voiceMode?
   const shouldSpeakOnThisDevice = (r: OnlineRoomView): boolean => {
     if (!soundEnabled) return false;
@@ -322,11 +374,51 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     return true;
   };
 
-  // Phase transition animations, atmosphere mood & general public Voice Over (never leaks private roles!)
+  // Detect hunter mid-phase kills (when death count increases within morning or vote_result)
+  useEffect(() => {
+    if (!room) return;
+    const currentDeaths =
+      room.status === 'morning'
+        ? room.morningSummary?.deaths ?? []
+        : room.status === 'vote_result'
+          ? room.voteSummary?.deaths ?? []
+          : [];
+
+    if (
+      prevStatusRef.current === room.status &&
+      currentDeaths.length > prevDeathCountRef.current
+    ) {
+      const newlyDead = currentDeaths.slice(prevDeathCountRef.current);
+      const hunterDeath = newlyDead.find((d) => d.cause === 'pemburu');
+      if (hunterDeath) {
+        const names = newlyDead
+          .map((d) => room.players.find((p) => p.playerId === d.playerId)?.name)
+          .filter((n): n is string => Boolean(n));
+        const iDiedJustNow = Boolean(
+          room.me?.playerId && newlyDead.some((d) => d.playerId === room.me?.playerId)
+        );
+        setKillCinematic({
+          kind: iDiedJustNow ? 'you-died' : 'hunter-shot',
+          title: iDiedJustNow ? 'Kamu Terkena Tembakan!' : 'Tembakan Terakhir Pemburu!',
+          subtitle: iDiedJustNow
+            ? 'Pemburu menarikmu gugur bersamanya. Kamu kini di Mode Penonton.'
+            : 'Sebelum tumbang, Pemburu melepaskan tembakan balasannya.',
+          victimNames: names,
+        });
+      }
+    }
+    prevDeathCountRef.current = currentDeaths.length;
+  }, [room]);
+
+  // Phase transition animations, kill/death cinematics, atmosphere mood & Voice Over
   useEffect(() => {
     if (!room) return;
     const prev = prevStatusRef.current;
+    const wasAlive = prevAliveRef.current;
     prevStatusRef.current = room.status;
+    if (room.me) {
+      prevAliveRef.current = room.me.alive;
+    }
 
     // Atmosphere mood sync
     if (room.status === 'night') {
@@ -356,9 +448,13 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
       setWitchPoisonId(null);
       setVoteChoice(null);
       setHunterChoice(null);
+      setWolfMsgInput('');
+      setRoleSheetOpen(false);
       if (room.status === 'picking') {
-        setSelectedSlot(null);
         setCardFlipped(false);
+        setHidePickedCard(false);
+        setGrabbingSlot(null);
+        setRoleVisible(false);
       }
 
       const dur = (ms: number) => (fastMode ? Math.round(ms * 0.45) : ms);
@@ -366,10 +462,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
         kind: LoadingOverlayKind,
         ms: number,
         title?: string,
-        subtitle?: string
+        subtitle?: string,
+        after?: () => void
       ) => {
         setTransitionLoader({ kind, title, subtitle });
-        window.setTimeout(() => setTransitionLoader(null), dur(ms));
+        window.setTimeout(() => {
+          setTransitionLoader(null);
+          after?.();
+        }, dur(ms));
       };
 
       const canSpeak = shouldSpeakOnThisDevice(room);
@@ -380,18 +480,58 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
         browserVoiceURI,
       };
 
+      const justDied = Boolean(wasAlive && room.me && !room.me.alive);
+
       if (room.status === 'picking') {
-        triggerBrief('deck-shuffle', 700, 'Mengacak Kartu di Server...', 'Pilih satu kartu tertutup di layarmu');
+        triggerBrief(
+          'deck-shuffle',
+          700,
+          'Menggelar Kartu di Meja...',
+          'Cepat rebut satu kartu tertutup sebelum habis!'
+        );
       } else if (room.status === 'night') {
-        triggerBrief('night-fall', 700, `Malam ke-${room.round} Tiba`, 'Perhatikan layar masing-masing secara diam-diam');
+        triggerBrief(
+          'night-fall',
+          700,
+          `Malam ke-${room.round} Tiba`,
+          'Perhatikan layar masing-masing secara diam-diam'
+        );
         narrator.speakEntry(pickScriptEntry(GENERAL_SCRIPTS.nightFall, room.round), {
           ...voOpts,
           cue: 'night-swell',
         });
       } else if (room.status === 'morning') {
-        triggerBrief('dawn-rising', 1000, 'Fajar Menyingsing...', 'Server menyelesaikan seluruh peristiwa semalam');
-        const dawn = pickScriptEntry(GENERAL_SCRIPTS.dawnBreak, room.round);
         const deaths = room.morningSummary?.deaths ?? [];
+        const victimNames = deaths
+          .map((d) => room.players.find((p) => p.playerId === d.playerId)?.name)
+          .filter((n): n is string => Boolean(n));
+
+        triggerBrief(
+          'dawn-rising',
+          950,
+          'Fajar Menyingsing...',
+          'Server menyelesaikan seluruh peristiwa semalam',
+          () => {
+            if (justDied) {
+              setKillCinematic({
+                kind: 'you-died',
+                title: 'Kamu Telah Gugur...',
+                subtitle:
+                  'Kegelapan malam merenggut nyawamu. Sekarang kamu memasuki Mode Penonton.',
+                victimNames,
+              });
+            } else if (deaths.length > 0) {
+              setKillCinematic({
+                kind: 'wolf-kill',
+                title: 'Serangan Semalam!',
+                subtitle: `${deaths.length} warga Desa Kabut ditemukan gugur saat fajar tiba.`,
+                victimNames,
+              });
+            }
+          }
+        );
+
+        const dawn = pickScriptEntry(GENERAL_SCRIPTS.dawnBreak, room.round);
         if (deaths.length === 0) {
           narrator.speakSequence(
             [dawn, pickScriptEntry(GENERAL_SCRIPTS.peacefulMorning, room.round)],
@@ -409,7 +549,32 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           cue: 'soft-chime',
         });
       } else if (room.status === 'vote_result') {
-        triggerBrief('vote-tally', 800, 'Menghitung Suara Desa...', 'Membuka hasil voting rahasia');
+        const executedName = room.voteSummary?.executedName ?? null;
+        triggerBrief(
+          'vote-tally',
+          750,
+          'Menghitung Suara Desa...',
+          'Membuka hasil voting rahasia',
+          () => {
+            if (justDied && executedName) {
+              setKillCinematic({
+                kind: 'you-died',
+                title: 'Kamu Dieksekusi!',
+                subtitle:
+                  'Warga Desa Kabut memutuskan nasibmu hari ini. Kamu kini di Mode Penonton.',
+                victimNames: [executedName],
+              });
+            } else if (executedName) {
+              setKillCinematic({
+                kind: 'execution',
+                title: `${executedName} Dieksekusi!`,
+                subtitle: 'Suara terbanyak telah menentukan hukuman siang ini.',
+                victimNames: [executedName],
+              });
+            }
+          }
+        );
+
         if (room.voteSummary?.executedPlayerId) {
           narrator.speakEntry(GENERAL_SCRIPTS.votingExecutedIntro[0], {
             ...voOpts,
@@ -496,30 +661,165 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
       ? `${window.location.origin}${window.location.pathname}?room=${room.code}`
       : `?room=${room.code}`;
 
+  // Role Peek Drawer (toggled via Eye icon in top bar!)
+  const renderRoleSheet = () => {
+    if (!roleSheetOpen || !me.role) return null;
+    const def = ROLES[me.role];
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Kartu Peran Saya"
+        className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0b0a1a]/82 backdrop-blur-md anim-mist-wipe"
+        onClick={() => {
+          setRoleSheetOpen(false);
+          setRoleVisible(false);
+        }}
+      >
+        <div
+          className="w-full max-w-sm rounded-3xl border-2 p-6 text-center space-y-4 bg-[#0f0a21] shadow-2xl"
+          style={{
+            borderColor: `${def.accentHex}aa`,
+            boxShadow: `0 0 38px ${def.accentHex}33`,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between">
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-semibold border ${getTeamBadgeClass(
+                def.team
+              )}`}
+            >
+              {getTeamLabel(def.team)}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setRoleSheetOpen(false);
+                setRoleVisible(false);
+              }}
+              aria-label="Tutup kartu peran"
+              className="w-9 h-9 rounded-xl border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 flex items-center justify-center text-[#e9e6f4]/80 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div
+            className="w-18 h-18 mx-auto rounded-2xl border-2 flex items-center justify-center"
+            style={{
+              backgroundColor: def.badgeBg,
+              borderColor: `${def.accentHex}88`,
+              color: def.accentHex,
+            }}
+          >
+            <RoleIcon roleId={me.role} className="w-9 h-9" />
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="font-storybook text-4xl" style={{ color: def.accentHex }}>
+              {def.name}
+            </h3>
+            <p className="text-xs text-[#e9e6f4]/85 leading-relaxed">{def.ability}</p>
+            <p className="text-[11px] text-[#f0b45a]/90 pt-1">{def.winCondition}</p>
+          </div>
+
+          {me.loverName && (
+            <div className="rounded-xl border border-[#f472b6]/45 bg-[#f472b6]/15 p-2.5 text-xs text-[#fbcfe8] inline-flex items-center gap-1.5">
+              <Heart className="w-3.5 h-3.5 fill-current" />
+              <span>Kekasihmu: {me.loverName}</span>
+            </div>
+          )}
+
+          {me.wolfTeammates.length > 0 && (
+            <div className="rounded-xl border border-[#c2284b]/45 bg-[#c2284b]/14 p-2.5 text-xs text-[#fda4af]">
+              Kawanan Werewolf:{' '}
+              <strong>{me.wolfTeammates.map((w) => w.name).join(', ')}</strong>
+            </div>
+          )}
+
+          {me.tukangTeammates.length > 0 && (
+            <div className="rounded-xl border border-[#60a5fa]/45 bg-[#60a5fa]/14 p-2.5 text-xs text-[#bfdbfe]">
+              Sesama Tukang:{' '}
+              <strong>{me.tukangTeammates.map((t) => t.name).join(', ')}</strong>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setRoleSheetOpen(false);
+              setRoleVisible(false);
+            }}
+            className="w-full min-h-[46px] rounded-2xl bg-[#2a1650] border border-[#f0b45a]/45 text-xs font-semibold text-[#fde68a] inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <EyeOff className="w-4 h-4" />
+            <span>Tutup Peran (Sembunyikan)</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const renderTopBar = () => (
     <header className="flex items-center justify-between gap-2 pb-3">
-      <div className="flex items-center gap-2">
-        <span className="px-3 py-1.5 rounded-xl border border-[#f0b45a]/45 bg-[#2a1650]/80 font-mono text-xs font-bold tracking-[0.22em] text-[#f0b45a]">
+      <div className="flex items-center gap-1.5">
+        <span className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-[#f0b45a]/45 bg-[#2a1650]/80 font-mono text-xs font-bold tracking-[0.2em] text-[#f0b45a]">
           {room.code}
         </span>
-        {secLeft !== null && (room.status === 'night' || room.status === 'voting' || room.status === 'morning') && (
-          <span
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono font-semibold inline-flex items-center gap-1 tabular-nums ${
-              secLeft <= 10
-                ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
-                : 'border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5 text-[#f0b45a]" />
-            {secLeft}d
-          </span>
-        )}
+        {secLeft !== null &&
+          (room.status === 'night' || room.status === 'voting' || room.status === 'morning') && (
+            <span
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono font-semibold inline-flex items-center gap-1 tabular-nums ${
+                secLeft <= 10
+                  ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
+                  : 'border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 text-[#f0b45a]" />
+              {secLeft}d
+            </span>
+          )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
+        {/* Eye / EyeOff Privacy Toggle for Own Role */}
         {me.role && room.status !== 'lobby' && (
-          <RoleSummaryBadge roleId={me.role} />
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (roleVisible) {
+                  setRoleVisible(false);
+                  setRoleSheetOpen(false);
+                } else {
+                  setRoleVisible(true);
+                  setRoleSheetOpen(true);
+                }
+              }}
+              aria-pressed={roleVisible}
+              title={roleVisible ? 'Sembunyikan peran' : 'Intip peran saya'}
+              className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer ${
+                roleVisible
+                  ? 'border-[#f0b45a] bg-[#2a1650]/90 text-[#fde68a]'
+                  : 'border-[#e9e6f4]/22 bg-[#0b0a1a]/80 text-[#e9e6f4]/80 hover:border-[#f0b45a]/55'
+              }`}
+            >
+              {roleVisible ? (
+                <>
+                  <Eye className="w-4 h-4 text-[#f0b45a]" />
+                  <span>{ROLES[me.role].name}</span>
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-4 h-4 text-[#e9e6f4]/70" />
+                  <span>Lihat Peran</span>
+                </>
+              )}
+            </button>
+          </div>
         )}
+
         <button
           type="button"
           onClick={() => {
@@ -528,7 +828,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             }
           }}
           aria-label="Keluar dari room"
-          className="min-h-[40px] px-3 rounded-xl border border-[#e9e6f4]/20 bg-[#0b0a1a]/75 text-xs text-[#e9e6f4]/85 hover:border-[#c2284b]/70 inline-flex items-center gap-1.5 cursor-pointer"
+          className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-[#e9e6f4]/20 bg-[#0b0a1a]/75 text-xs text-[#e9e6f4]/85 hover:border-[#c2284b]/70 inline-flex items-center gap-1.5 cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Keluar</span>
@@ -541,12 +841,40 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     errorBanner ? (
       <div
         role="alert"
-        className="mb-3 rounded-2xl border border-[#c2284b]/70 bg-[#c2284b]/20 px-4 py-3 text-xs text-[#fecdd3] flex items-center gap-2"
+        className="mb-3 rounded-2xl border border-[#c2284b]/70 bg-[#c2284b]/20 px-4 py-3 text-xs text-[#fecdd3] flex items-center justify-between gap-2"
       >
-        <AlertCircle className="w-4 h-4 shrink-0 text-[#f43f5e]" />
-        <span>{errorBanner}</span>
+        <span className="flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-[#f43f5e]" />
+          <span>{errorBanner}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setErrorBanner(null)}
+          aria-label="Tutup peringatan"
+          className="p-1 text-[#fecdd3]/80 hover:text-white cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
       </div>
     ) : null;
+
+  const renderOverlays = () => (
+    <>
+      {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+      {killCinematic && (
+        <KillDeathOverlay
+          kind={killCinematic.kind}
+          title={killCinematic.title}
+          subtitle={killCinematic.subtitle}
+          victimNames={killCinematic.victimNames}
+          soundEnabled={soundEnabled}
+          fastMode={fastMode}
+          onFinish={() => setKillCinematic(null)}
+        />
+      )}
+      {renderRoleSheet()}
+    </>
+  );
 
   /* ==========================================================================
    * PHASE 1: LOBBY REALTIME
@@ -571,7 +899,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
     return (
       <div className="max-w-3xl mx-auto px-4 py-5 min-h-dvh flex flex-col space-y-4 anim-mist-wipe">
-        {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+        {renderOverlays()}
         {renderTopBar()}
         {renderError()}
 
@@ -681,7 +1009,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           )}
         </section>
 
-        {/* Online Settings (Voice Mode & Timers — Host Editable) */}
+        {/* Online Settings */}
         <section className="rounded-3xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/78 backdrop-blur-md p-4 sm:p-5 space-y-3">
           <h3 className="font-storybook text-xl text-[#e9e6f4]">Setelan Suara &amp; Timer</h3>
 
@@ -763,7 +1091,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           </div>
         </section>
 
-        {/* Dynamic Role Composition (2 Columns — Host Editable, Others View Live) */}
+        {/* Dynamic Role Composition (2 Columns) */}
         <section className="rounded-3xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/78 backdrop-blur-md p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -917,7 +1245,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               <span>
                 {room.players.length < MIN_PLAYERS
                   ? `Butuh ${MIN_PLAYERS - room.players.length} Pemain Lagi (Min. ${MIN_PLAYERS})`
-                  : `Mulai Permainan (${room.players.length} Pemain)`}
+                  : `Mulai Rebutan Kartu (${room.players.length} Pemain)`}
               </span>
             </button>
           </div>
@@ -931,24 +1259,41 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   }
 
   /* ==========================================================================
-   * PHASE 2: SIMULTANEOUS CARD PICKING (3D Flip on Each Player's Own Device)
+   * PHASE 2: LIVE COMPETITIVE CARD GRAB ("REBUTAN KARTU" REALTIME!)
    * ======================================================================== */
   if (room.status === 'picking') {
     const total = room.players.length;
-    const visualSlots = Array.from({ length: Math.max(5, Math.min(total, 12)) }, (_, i) => i + 1);
-    const allPicked = room.pickedCount >= total;
+    const gridCols = Math.min(5, Math.max(2, Math.ceil(Math.sqrt(total))));
+    const takenMap = new Map(room.takenCardSlots.map((t) => [t.slotIndex, t]));
+    const remainingOpen = Math.max(0, total - room.pickedCount);
+    const unpickedConnectedCount = room.players.filter(
+      (p) => !p.pickedCard && p.connected
+    ).length;
+    const allReadyToStart = unpickedConnectedCount === 0;
     const myRoleDef = me.role ? ROLES[me.role] : null;
+
+    const handleGrabCard = async (slotIndex: number) => {
+      if (me.pickedCard || takenMap.has(slotIndex) || grabbingSlot !== null) return;
+      setGrabbingSlot(slotIndex);
+      soundEngine.play('card-grab', soundEnabled);
+      await safeRun(() => pickCardMut({ code, sessionId, slotIndex }));
+      setGrabbingSlot(null);
+    };
 
     return (
       <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
-        {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+        {renderOverlays()}
         <div>
           {renderTopBar()}
           {renderError()}
           <WaitingMoonPips
             readyCount={room.pickedCount}
             totalCount={total}
-            label={`${room.pickedCount} dari ${total} pemain sudah membuka kartu`}
+            label={
+              remainingOpen === 0
+                ? 'Seluruh kartu sudah habis diambil! Siap memulai Malam 1.'
+                : `Tersisa ${remainingOpen} dari ${total} kartu di meja — cepat rebut!`
+            }
           />
         </div>
 
@@ -956,66 +1301,86 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           {!me.pickedCard ? (
             <>
               <div className="text-center space-y-1">
+                <p className="text-xs uppercase tracking-[0.2em] text-[#f0b45a] font-semibold">
+                  Rebutan Kartu Realtime
+                </p>
                 <h2 className="font-storybook text-3xl text-[#e9e6f4]">
-                  Pilih Satu Kartu Rahasia
+                  Cepat Ketuk 1 Kartu!
                 </h2>
                 <p className="text-xs text-[#e9e6f4]/75">
-                  Peran diundi acak oleh server saat kamu membuka kartu, dan hanya terlihat di layarmu.
+                  Kartu yang sudah direbut temanmu langsung berkurang dari meja secara live.
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                {visualSlots.map((slot) => {
-                  const active = selectedSlot === slot;
+              <div
+                className="grid gap-2 sm:gap-2.5"
+                style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+              >
+                {Array.from({ length: total }, (_, slotIdx) => {
+                  const taken = takenMap.get(slotIdx);
+                  const isBusy = grabbingSlot === slotIdx;
+
+                  if (taken) {
+                    return (
+                      <div
+                        key={slotIdx}
+                        aria-label={`Kartu ${slotIdx + 1} sudah diambil ${taken.takerName}`}
+                        className="anim-card-taken min-h-[72px] aspect-[5/7] rounded-xl border border-dashed border-[#e9e6f4]/18 bg-[#0b0a1a]/35 flex flex-col items-center justify-center p-1.5 text-center select-none"
+                      >
+                        <Check className="w-4 h-4 text-[#f0b45a]/70 mb-0.5" />
+                        <span className="text-[10px] text-[#e9e6f4]/60 truncate w-full">
+                          {taken.takerName}
+                        </span>
+                      </div>
+                    );
+                  }
+
                   return (
                     <button
-                      key={slot}
+                      key={slotIdx}
                       type="button"
-                      onClick={() => setSelectedSlot(slot)}
-                      className={`min-h-[82px] aspect-[5/7] rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
-                        active
-                          ? 'border-[#f0b45a] ring-2 ring-[#f0b45a]/75 -translate-y-1 scale-[1.04] shadow-[0_0_22px_rgba(240,180,90,0.4)]'
-                          : 'border-[#e9e6f4]/18 hover:border-[#f0b45a]/50'
+                      disabled={grabbingSlot !== null}
+                      onClick={() => handleGrabCard(slotIdx)}
+                      aria-label={`Rebut kartu nomor ${slotIdx + 1}`}
+                      className={`min-h-[72px] aspect-[5/7] rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${
+                        isBusy
+                          ? 'border-[#f0b45a] ring-2 ring-[#f0b45a] scale-105'
+                          : 'border-[#f0b45a]/35 hover:border-[#f0b45a] hover:-translate-y-1 hover:shadow-[0_0_22px_rgba(240,180,90,0.4)]'
                       }`}
                       style={{
-                        background: active
-                          ? 'linear-gradient(155deg, #3c1e6e, #742258)'
-                          : 'linear-gradient(155deg, #2a1650, #5a1d4e)',
+                        background: 'linear-gradient(155deg, #2a1650 0%, #5a1d4e 100%)',
                       }}
                     >
-                      <CardBackArt compact />
+                      <CardBackArt compact={total > 9} />
+                      <span className="text-[10px] font-semibold text-[#fde68a]/80">
+                        #{slotIdx + 1}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-
-              <button
-                type="button"
-                disabled={selectedSlot === null}
-                onClick={() =>
-                  selectedSlot !== null &&
-                  safeRun(() => pickCardMut({ code, sessionId, slotIndex: selectedSlot }))
-                }
-                className="w-full min-h-[52px] rounded-2xl font-semibold text-base text-[#0b0a1a] disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
-                style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
-              >
-                <Eye className="w-5 h-5" />
-                <span>Buka Kartu Saya</span>
-              </button>
             </>
           ) : (
-            <div className="flex flex-col items-center space-y-5">
+            <div className="flex flex-col items-center space-y-4">
+              {/* 3D Flipped Own Card + Eye Hide Toggle */}
               <div className="perspective-1000 w-full max-w-xs">
                 <div
-                  className={`relative w-full min-h-[340px] preserve-3d transition-transform duration-500 ${
-                    cardFlipped ? 'rotate-y-180' : ''
+                  className={`relative w-full min-h-[330px] preserve-3d transition-transform duration-500 ${
+                    cardFlipped && !hidePickedCard ? 'rotate-y-180' : ''
                   }`}
                 >
+                  {/* Face-down Back (also shown when user clicks Tutup Peran!) */}
                   <div
-                    className="backface-hidden absolute inset-0 rounded-3xl border-2 border-[#f0b45a]/60 flex flex-col items-center justify-center gap-3"
+                    className="backface-hidden absolute inset-0 rounded-3xl border-2 border-[#f0b45a]/60 flex flex-col items-center justify-center gap-3 p-6 text-center shadow-2xl"
                     style={{ background: 'linear-gradient(155deg, #2a1650, #5a1d4e)' }}
                   >
                     <CardBackArt />
+                    <div className="space-y-1">
+                      <p className="font-storybook text-2xl text-[#e9e6f4]">Peran Tertutup</p>
+                      <p className="text-xs text-[#e9e6f4]/75">
+                        Aman dari intipan. Ketuk ikon mata di bawah untuk melihat lagi.
+                      </p>
+                    </div>
                   </div>
 
                   {myRoleDef && me.role && (
@@ -1057,32 +1422,66 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                       </div>
 
                       <p className="text-[11px] text-[#e9e6f4]/60">
-                        Jaga layar HP-mu tetap rahasia dari pemain lain.
+                        Klik tombol Tutup Peran di bawah begitu kamu hafal.
                       </p>
                     </div>
                   )}
                 </div>
               </div>
 
+              {/* Eye / EyeOff Hide Card Button */}
+              <button
+                type="button"
+                onClick={() => setHidePickedCard((h) => !h)}
+                className="min-h-[44px] px-5 py-2 rounded-xl border border-[#f0b45a]/45 bg-[#2a1650]/80 text-xs font-semibold text-[#fde68a] inline-flex items-center gap-2 cursor-pointer"
+              >
+                {hidePickedCard ? (
+                  <>
+                    <Eye className="w-4 h-4 text-[#f0b45a]" />
+                    <span>Intip Peran Saya</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="w-4 h-4 text-[#f0b45a]" />
+                    <span>Tutup Peran (Sembunyikan)</span>
+                  </>
+                )}
+              </button>
+
+              {/* Live list of who still hasn't grabbed a card */}
+              {!allReadyToStart && (
+                <div className="w-full max-w-xs rounded-2xl border border-[#e9e6f4]/14 bg-[#0b0a1a]/75 p-3 text-center text-xs text-[#e9e6f4]/75">
+                  Masih menunggu memilih kartu:{' '}
+                  <strong className="text-[#f0b45a]">
+                    {room.players
+                      .filter((p) => !p.pickedCard && p.connected)
+                      .map((p) => p.name)
+                      .join(', ')}
+                  </strong>
+                </div>
+              )}
+
+              {/* Host Start Night 1 (strictly gated until all connected players picked!) */}
               {me.isHost ? (
                 <button
                   type="button"
+                  disabled={!allReadyToStart}
                   onClick={() => safeRun(() => beginNightMut({ code, sessionId }))}
-                  className="w-full max-w-xs min-h-[52px] rounded-2xl font-semibold text-sm text-[#0b0a1a] flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full max-w-xs min-h-[52px] rounded-2xl font-semibold text-sm text-[#0b0a1a] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
                   style={{ background: 'linear-gradient(135deg, #f0b45a, #e0963e)' }}
                 >
                   <Moon className="w-4 h-4" />
                   <span>
-                    {allPicked
-                      ? 'Semua Siap — Mulai Malam 1'
-                      : `Mulai Malam 1 (${room.pickedCount}/${total} pilih)`}
+                    {allReadyToStart
+                      ? 'Semua Sudah Pilih — Mulai Malam 1!'
+                      : `Tunggu Semua Pilih Kartu (${room.pickedCount}/${total})`}
                   </span>
                 </button>
               ) : (
                 <p className="text-xs text-[#e9e6f4]/75 text-center">
-                  {allPicked
-                    ? 'Semua pemain sudah melihat peran. Menunggu host memulai Malam 1...'
-                    : 'Menunggu pemain lain selesai memilih kartu...'}
+                  {allReadyToStart
+                    ? 'Semua pemain sudah mengambil kartu. Menunggu host memulai Malam 1...'
+                    : `Menunggu ${unpickedConnectedCount} pemain lain merebut sisa kartu...`}
                 </p>
               )}
             </div>
@@ -1093,65 +1492,181 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   }
 
   /* ==========================================================================
-   * PHASE 3: SIMULTANEOUS PRIVATE NIGHT (Private Action OR Layar Tidur Desa)
+   * PHASE 3: SIMULTANEOUS PRIVATE NIGHT (With Live Werewolf Voting + Secret Chat!)
    * ======================================================================== */
   if (room.status === 'night') {
     const aliveList = room.players.filter((p) => p.alive);
     const kind = me.nightRoleActionKind;
+    const isWolfAction = kind === 'werewolf_pack' || kind === 'serigala_putih';
     const canForceEnd = me.isHost || (secLeft !== null && secLeft <= 0);
+
+    const pushWolfDraft = (nextIds: string[], nextAlfa: boolean) => {
+      submitNightMut({
+        code,
+        sessionId,
+        payload: {
+          targetIds: nextIds,
+          alfaConvert: nextAlfa,
+          whiteWolfTargetId: whiteWolfTarget ?? undefined,
+          locked: false,
+        },
+      }).catch(() => {});
+    };
 
     const toggleNightTarget = (id: string, maxSelect: number) => {
       setNightTargets((prev) => {
-        if (prev.includes(id)) return prev.filter((x) => x !== id);
-        if (maxSelect === 1) return [id];
-        if (prev.length >= maxSelect) return [...prev.slice(1), id];
-        return [...prev, id];
+        let next: string[];
+        if (prev.includes(id)) next = prev.filter((x) => x !== id);
+        else if (maxSelect === 1) next = [id];
+        else if (prev.length >= maxSelect) next = [...prev.slice(1), id];
+        else next = [...prev, id];
+
+        // For Werewolf pack: immediately broadcast live draft vote to fellow wolves!
+        if (isWolfAction) {
+          pushWolfDraft(next, alfaConvert);
+        }
+        return next;
       });
     };
+
+    const handleSendWolfChat = async (textOverride?: string) => {
+      const msg = (textOverride ?? wolfMsgInput).trim();
+      if (!msg) return;
+      if (!textOverride) setWolfMsgInput('');
+      await safeRun(() => sendWolfMsgMut({ code, sessionId, text: msg }));
+    };
+
+    const renderWolfChatBox = () => (
+      <div className="rounded-2xl border border-[#c2284b]/45 bg-[#120611]/90 p-3 space-y-2.5 text-left">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-[#fda4af] inline-flex items-center gap-1.5">
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Diskusi Rahasia Werewolf</span>
+          </span>
+          <span className="text-[10px] text-[#e9e6f4]/55">Hanya terlihat kawanan</span>
+        </div>
+
+        <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1 text-xs">
+          {me.wolfChat.length === 0 ? (
+            <p className="text-[11px] text-[#e9e6f4]/45 italic py-2 text-center">
+              Belum ada pesan. Sepakati korban malam ini bersama kawananmu!
+            </p>
+          ) : (
+            me.wolfChat.map((m) => (
+              <div
+                key={m.id}
+                className={`flex flex-col ${m.isMine ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] px-2.5 py-1.5 rounded-xl leading-snug ${
+                    m.isMine
+                      ? 'bg-[#c2284b]/35 border border-[#c2284b]/55 text-[#fecdd3]'
+                      : 'bg-[#2a1650]/80 border border-[#e9e6f4]/15 text-[#e9e6f4]'
+                  }`}
+                >
+                  {!m.isMine && (
+                    <span className="block text-[10px] font-semibold text-[#f0b45a]">
+                      {m.senderName}
+                    </span>
+                  )}
+                  <span>{m.text}</span>
+                </div>
+              </div>
+            ))
+          )}
+          <div ref={wolfChatEndRef} />
+        </div>
+
+        {/* Quick tactical chat pills */}
+        <div className="flex flex-wrap gap-1">
+          {WOLF_QUICK_PHRASES.map((phrase) => (
+            <button
+              key={phrase}
+              type="button"
+              onClick={() => handleSendWolfChat(phrase)}
+              className="px-2 py-1 rounded-lg border border-[#c2284b]/40 bg-[#2a1650]/65 text-[10px] font-medium text-[#fde68a] hover:bg-[#c2284b]/30 transition cursor-pointer"
+            >
+              {phrase}
+            </button>
+          ))}
+        </div>
+
+        {/* Chat Input */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSendWolfChat();
+          }}
+          className="flex items-center gap-1.5"
+        >
+          <input
+            type="text"
+            maxLength={160}
+            value={wolfMsgInput}
+            onChange={(e) => setWolfMsgInput(e.target.value)}
+            placeholder="Tulis pesan ke sesama Werewolf..."
+            className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl border border-[#c2284b]/40 bg-[#0b0a1a] text-xs text-[#e9e6f4] placeholder:text-[#e9e6f4]/35 focus:border-[#f0b45a] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!wolfMsgInput.trim()}
+            aria-label="Kirim pesan Werewolf"
+            className="w-9 h-9 rounded-xl bg-[#c2284b] text-[#e9e6f4] flex items-center justify-center disabled:opacity-35 cursor-pointer shrink-0"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </form>
+      </div>
+    );
 
     const renderNightPrivateCard = () => {
       if (!me.alive || !me.canActTonight || me.hasActedTonight) {
         return (
-          <section className="rounded-3xl border border-[#5a1d4e]/60 bg-[#0b0a1a]/86 backdrop-blur-md p-7 text-center space-y-5 shadow-2xl">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#2a1650]/85 border border-[#f0b45a]/35 flex items-center justify-center text-[#f0b45a]">
-              <Moon className="w-8 h-8" />
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.22em] text-[#f0b45a]">
-                Malam ke-{room.round}
-              </p>
-              <h2 className="font-storybook text-3xl text-[#e9e6f4]">
-                {!me.alive
-                  ? 'Kamu Telah Gugur...'
-                  : me.hasActedTonight
-                    ? 'Aksimu Sudah Terkunci'
-                    : 'Desa sedang terlelap di balik kabut...'}
-              </h2>
-              <p className="text-xs sm:text-sm text-[#e9e6f4]/75 max-w-xs mx-auto leading-relaxed">
-                {me.peramalResult
-                  ? `Hasil terawanganmu: ${me.peramalResult.targetName} adalah ${
-                      me.peramalResult.isWolf ? 'WEREWOLF!' : 'BUKAN WEREWOLF.'
-                    }`
-                  : 'Tetap tenang di layarmu agar tidak membocorkan siapa yang sedang beraksi malam ini.'}
-              </p>
-            </div>
-
-            {me.loverName && (
-              <div className="rounded-2xl border border-[#f472b6]/40 bg-[#f472b6]/14 p-3 text-xs text-[#fbcfe8] inline-flex items-center gap-2">
-                <Heart className="w-4 h-4 fill-current shrink-0" />
-                <span>
-                  Pasangan kekasihmu adalah <strong>{me.loverName}</strong>.
-                </span>
+          <div className="space-y-3">
+            <section className="rounded-3xl border border-[#5a1d4e]/60 bg-[#0b0a1a]/86 backdrop-blur-md p-6 text-center space-y-4 shadow-2xl">
+              <div className="w-15 h-15 mx-auto rounded-2xl bg-[#2a1650]/85 border border-[#f0b45a]/35 flex items-center justify-center text-[#f0b45a]">
+                <Moon className="w-7 h-7" />
               </div>
-            )}
 
-            <WaitingMoonPips
-              readyCount={room.nightProgress.submittedCount}
-              totalCount={Math.max(1, room.nightProgress.expectedCount)}
-              label="Menunggu malam berlalu..."
-            />
-          </section>
+              <div className="space-y-1.5">
+                <p className="text-xs uppercase tracking-[0.22em] text-[#f0b45a]">
+                  Malam ke-{room.round}
+                </p>
+                <h2 className="font-storybook text-3xl text-[#e9e6f4]">
+                  {!me.alive
+                    ? 'Kamu Telah Gugur...'
+                    : me.hasActedTonight
+                      ? 'Pilihanmu Sudah Terkunci'
+                      : 'Desa sedang terlelap di balik kabut...'}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#e9e6f4]/75 max-w-xs mx-auto leading-relaxed">
+                  {me.peramalResult
+                    ? `Hasil terawanganmu: ${me.peramalResult.targetName} adalah ${
+                        me.peramalResult.isWolf ? 'WEREWOLF!' : 'BUKAN WEREWOLF.'
+                      }`
+                    : 'Tetap tenang di layarmu agar tidak membocorkan siapa yang sedang beraksi malam ini.'}
+                </p>
+              </div>
+
+              {me.loverName && (
+                <div className="rounded-2xl border border-[#f472b6]/40 bg-[#f472b6]/14 p-3 text-xs text-[#fbcfe8] inline-flex items-center gap-2">
+                  <Heart className="w-4 h-4 fill-current shrink-0" />
+                  <span>
+                    Pasangan kekasihmu adalah <strong>{me.loverName}</strong>.
+                  </span>
+                </div>
+              )}
+
+              <WaitingMoonPips
+                readyCount={room.nightProgress.submittedCount}
+                totalCount={Math.max(1, room.nightProgress.expectedCount)}
+                label="Menunggu malam berlalu..."
+              />
+            </section>
+
+            {/* Keep Werewolf chat accessible even after locking your vote so you can still coordinate! */}
+            {me.alive && isWolfAction && renderWolfChatBox()}
+          </div>
         );
       }
 
@@ -1184,7 +1699,9 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             <button
               type="button"
               onClick={() =>
-                safeRun(() => submitNightMut({ code, sessionId, payload: { skip: true } }))
+                safeRun(() =>
+                  submitNightMut({ code, sessionId, payload: { skip: true, locked: true } })
+                )
               }
               className="w-full min-h-[50px] rounded-2xl bg-[#f0b45a] text-[#0b0a1a] font-semibold text-sm cursor-pointer"
             >
@@ -1218,7 +1735,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               </div>
               {me.witchThreatenedVictims.length === 0 ? (
                 <p className="text-xs text-[#e9e6f4]/70">
-                  Belum ada korban werewolf yang terdeteksi (tunggu beberapa detik atau lewati).
+                  Belum ada korban werewolf yang terdeteksi (tunggu sebentar atau lewati).
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -1259,9 +1776,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                         <button
                           key={p.playerId}
                           type="button"
-                          onClick={() =>
-                            setWitchPoisonId(active ? null : p.playerId!)
-                          }
+                          onClick={() => setWitchPoisonId(active ? null : p.playerId!)}
                           className={`min-h-[42px] px-3 rounded-xl border text-xs font-medium text-left flex items-center justify-between cursor-pointer ${
                             active
                               ? 'border-[#c2284b] bg-[#c2284b]/30 text-[#fecdd3]'
@@ -1287,6 +1802,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                     payload: {
                       healTargetId: witchHealId,
                       poisonTargetId: witchPoisonId,
+                      locked: true,
                     },
                   })
                 )
@@ -1299,8 +1815,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
         );
       }
 
-      // Target-picking roles (Werewolf, Serigala Putih, Peramal, Dokter, Pengawal, Cupid, Peniru, Anak Liar, Pembunuh Berantai, Peniup Seruling)
-      const isWolfAction = kind === 'werewolf_pack' || kind === 'serigala_putih';
+      // Target-picking roles (Werewolf Pack with live voting + chat, Peramal, Dokter, Pengawal, Cupid, etc.)
       const maxSelect =
         kind === 'cupid'
           ? 2
@@ -1321,9 +1836,21 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
         return p.playerId !== me.playerId;
       });
 
+      // Compute live per-target wolf vote counts for display
+      const wolfVotersByTarget = new Map<string, string[]>();
+      if (isWolfAction) {
+        for (const wv of me.wolfPackVotes) {
+          for (const tid of wv.targetIds) {
+            const list = wolfVotersByTarget.get(tid) ?? [];
+            list.push(wv.wolfName);
+            wolfVotersByTarget.set(tid, list);
+          }
+        }
+      }
+
       return (
         <section
-          className={`rounded-3xl border p-5 space-y-4 backdrop-blur-md shadow-2xl ${
+          className={`rounded-3xl border p-4 sm:p-5 space-y-3.5 backdrop-blur-md shadow-2xl ${
             isWolfAction
               ? 'border-[#c2284b]/70 bg-[#190916]/90'
               : 'border-[#f0b45a]/35 bg-[#0b0a1a]/90'
@@ -1334,13 +1861,13 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               <p className="text-xs uppercase tracking-widest text-[#f0b45a]">
                 Aksi Privat • {me.role ? ROLES[me.role].name : ''}
               </p>
-              <h2 className="font-storybook text-3xl text-[#e9e6f4] mt-0.5">
+              <h2 className="font-storybook text-2xl sm:text-3xl text-[#e9e6f4] mt-0.5">
                 {kind === 'cupid'
                   ? 'Pilih 2 Sepasang Kekasih'
                   : kind === 'peniup_seruling'
                     ? 'Pesona 2 Warga'
                     : isWolfAction
-                      ? `Pilih ${maxSelect} Korban Malam Ini`
+                      ? `Voting & Sepakati ${maxSelect} Korban`
                       : 'Pilih 1 Target'}
               </h2>
             </div>
@@ -1349,32 +1876,35 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             </span>
           </div>
 
+          {/* Werewolf Pack Live Status & Teammates */}
           {isWolfAction && me.wolfTeammates.length > 0 && (
-            <div className="rounded-2xl border border-[#c2284b]/45 bg-[#c2284b]/15 p-3 space-y-1.5 text-xs">
-              <div className="font-semibold text-[#fda4af]">Sesama Kawanan Werewolf:</div>
-              <div className="flex flex-wrap gap-1.5">
-                {me.wolfTeammates.map((w) => (
-                  <span
-                    key={w.playerId}
-                    className="px-2.5 py-0.5 rounded-full bg-[#0b0a1a]/75 border border-[#c2284b]/50 text-[#fecdd3]"
-                  >
-                    {w.name} ({ROLES[w.role].name})
-                  </span>
-                ))}
+            <div className="rounded-2xl border border-[#c2284b]/45 bg-[#c2284b]/14 p-3 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between text-[#fda4af] font-semibold">
+                <span>Kawanan Werewolf (Voting Live):</span>
+                <span className="text-[10px] text-[#fde68a]">Ketuk target untuk voting</span>
               </div>
-              {me.wolfPackVotes.length > 0 && (
-                <div className="text-[11px] text-[#fde68a] pt-1">
-                  Pilihan kawanan:{' '}
-                  {me.wolfPackVotes
-                    .map((v) => {
-                      const tNames = v.targetIds
-                        .map((id) => room.players.find((pl) => pl.playerId === id)?.name ?? id)
-                        .join(', ');
-                      return `${v.wolfName} → ${tNames || '-'}`;
-                    })
-                    .join(' • ')}
-                </div>
-              )}
+              <div className="flex flex-wrap gap-1.5">
+                {me.wolfTeammates.map((w) => {
+                  const voteInfo = me.wolfPackVotes.find((v) => v.wolfName === w.name);
+                  return (
+                    <span
+                      key={w.playerId}
+                      className={`px-2.5 py-1 rounded-full border text-[11px] inline-flex items-center gap-1 ${
+                        voteInfo?.locked
+                          ? 'bg-[#c2284b]/35 border-[#f0b45a]/70 text-[#fde68a]'
+                          : 'bg-[#0b0a1a]/75 border-[#c2284b]/50 text-[#fecdd3]'
+                      }`}
+                    >
+                      <span>{w.name}</span>
+                      {voteInfo?.locked ? (
+                        <Check className="w-3 h-3 text-[#f0b45a]" />
+                      ) : voteInfo ? (
+                        <span className="text-[10px] opacity-75">• voting</span>
+                      ) : null}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -1382,10 +1912,13 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             <button
               type="button"
               onClick={() => {
-                setAlfaConvert((v) => !v);
-                setNightTargets((prev) => prev.slice(0, 1));
+                const nextAlfa = !alfaConvert;
+                const trimmed = nextAlfa ? nightTargets.slice(0, 1) : nightTargets;
+                setAlfaConvert(nextAlfa);
+                setNightTargets(trimmed);
+                if (isWolfAction) pushWolfDraft(trimmed, nextAlfa);
               }}
-              className={`w-full min-h-[46px] px-3.5 py-2 rounded-2xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
+              className={`w-full min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
                 alfaConvert
                   ? 'border-[#f0b45a] bg-[#f0b45a]/22 text-[#fde68a]'
                   : 'border-[#c2284b]/45 bg-[#0b0a1a]/70 text-[#fda4af]'
@@ -1399,37 +1932,47 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             </button>
           )}
 
-          <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-0.5">
+          {/* 2-Column Candidate Grid (with live wolf tally badges!) */}
+          <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
             {candidates.map((p) => {
               const pid = p.playerId!;
               const selected = nightTargets.includes(pid);
               const blockedDoctor = kind === 'dokter' && me.lastDoctorTargetId === pid;
+              const wolfVoters = wolfVotersByTarget.get(pid) ?? [];
+
               return (
                 <button
                   key={pid}
                   type="button"
                   disabled={blockedDoctor}
                   onClick={() => toggleNightTarget(pid, maxSelect)}
-                  className={`min-h-[50px] px-3 py-2 rounded-2xl border text-left transition flex items-center justify-between gap-2 cursor-pointer disabled:opacity-35 ${
+                  className={`min-h-[54px] px-3 py-2 rounded-2xl border text-left transition flex flex-col justify-between gap-1 cursor-pointer disabled:opacity-35 ${
                     selected
                       ? isWolfAction
-                        ? 'border-[#c2284b] bg-[#c2284b]/30 text-[#fecdd3]'
-                        : 'border-[#f0b45a] bg-[#f0b45a]/22 text-[#fde68a]'
-                      : 'border-[#e9e6f4]/16 bg-[#2a1650]/45 text-[#e9e6f4]'
+                        ? 'border-[#c2284b] bg-[#c2284b]/32 text-[#fecdd3] ring-1 ring-[#c2284b]'
+                        : 'border-[#f0b45a] bg-[#f0b45a]/22 text-[#fde68a] ring-1 ring-[#f0b45a]'
+                      : wolfVoters.length > 0
+                        ? 'border-[#f0b45a]/50 bg-[#2a1650]/70 text-[#e9e6f4]'
+                        : 'border-[#e9e6f4]/16 bg-[#2a1650]/45 text-[#e9e6f4]'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-semibold truncate">{p.name}</div>
-                    {blockedDoctor && (
-                      <div className="text-[10px] text-[#fda4af]">Malam lalu</div>
-                    )}
+                  <div className="flex items-center justify-between gap-1.5 w-full">
+                    <span className="text-xs sm:text-sm font-semibold truncate">{p.name}</span>
+                    {selected &&
+                      (kind === 'dokter' || kind === 'pengawal' ? (
+                        <Shield className="w-4 h-4 text-[#2dd4bf] shrink-0" />
+                      ) : (
+                        <Check className="w-4 h-4 shrink-0" />
+                      ))}
                   </div>
-                  {selected &&
-                    (kind === 'dokter' || kind === 'pengawal' ? (
-                      <Shield className="w-4 h-4 text-[#2dd4bf] shrink-0" />
-                    ) : (
-                      <Check className="w-4 h-4 shrink-0" />
-                    ))}
+                  {blockedDoctor && (
+                    <span className="text-[10px] text-[#fda4af]">Baru dijaga malam lalu</span>
+                  )}
+                  {isWolfAction && wolfVoters.length > 0 && (
+                    <span className="text-[10px] text-[#fde68a] truncate w-full">
+                      {wolfVoters.length} suara: {wolfVoters.join(', ')}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1466,11 +2009,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             </div>
           )}
 
+          {/* Private Werewolf Pack Chat */}
+          {isWolfAction && renderWolfChatBox()}
+
           <button
             type="button"
             disabled={nightTargets.length < Math.min(maxSelect, candidates.length)}
             onClick={() => {
-              soundEngine.play('vote-lock', soundEnabled);
+              soundEngine.play(isWolfAction ? 'kill-slash' : 'vote-lock', soundEnabled);
               safeRun(() =>
                 submitNightMut({
                   code,
@@ -1479,6 +2025,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                     targetIds: nightTargets,
                     alfaConvert,
                     whiteWolfTargetId: whiteWolfTarget ?? undefined,
+                    locked: true,
                   },
                 })
               );
@@ -1487,7 +2034,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               isWolfAction ? 'bg-[#c2284b] text-[#e9e6f4]' : 'bg-[#f0b45a] text-[#0b0a1a]'
             }`}
           >
-            Kunci Aksi Malam
+            {isWolfAction ? 'Sepakat & Kunci Mangsa Malam Ini' : 'Kunci Aksi Malam'}
           </button>
         </section>
       );
@@ -1495,13 +2042,13 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
     return (
       <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
-        {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+        {renderOverlays()}
         <div>
           {renderTopBar()}
           {renderError()}
         </div>
 
-        <main className="my-auto py-4 space-y-4">{renderNightPrivateCard()}</main>
+        <main className="my-auto py-3 space-y-4">{renderNightPrivateCard()}</main>
 
         {canForceEnd && (
           <button
@@ -1528,7 +2075,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
     return (
       <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
-        {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+        {renderOverlays()}
         <div>
           {renderTopBar()}
           {renderError()}
@@ -1548,13 +2095,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
             {deaths.length > 0 && (
               <div className="space-y-2 text-left">
-                {deaths.map((d) => {
+                {deaths.map((d, idx) => {
                   const p = room.players.find((pl) => pl.playerId === d.playerId);
                   if (!p) return null;
                   return (
                     <div
                       key={`${d.playerId}-${d.cause}`}
-                      className="rounded-2xl border border-[#c2284b]/55 bg-[#c2284b]/15 p-3.5 flex items-center justify-between gap-2"
+                      style={{ animationDelay: `${idx * 120}ms` }}
+                      className="anim-victim-reveal rounded-2xl border border-[#c2284b]/60 bg-[#c2284b]/18 p-3.5 flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Skull className="w-4 h-4 text-[#fda4af] shrink-0" />
@@ -1579,7 +2127,6 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             ))}
           </section>
 
-          {/* Pemburu shot (visible to Pemburu or Host if needed) */}
           {summary?.pendingHunterPlayerId && (
             <section className="rounded-3xl border-2 border-[#fb923c] bg-[#1a0d18]/92 p-5 space-y-3">
               <div className="flex items-center gap-2.5">
@@ -1666,7 +2213,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   }
 
   /* ==========================================================================
-   * PHASE 5: SIMULTANEOUS SECRET VOTING (Each Device Votes Privately)
+   * PHASE 5: SIMULTANEOUS SECRET VOTING
    * ======================================================================== */
   if (room.status === 'voting') {
     const aliveList = room.players.filter((p) => p.alive);
@@ -1675,7 +2222,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
     return (
       <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
-        {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+        {renderOverlays()}
         <div>
           {renderTopBar()}
           {renderError()}
@@ -1794,14 +2341,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
 
     return (
       <div className="max-w-lg mx-auto px-4 py-5 min-h-dvh flex flex-col justify-between anim-mist-wipe">
-        {transitionLoader && <LoadingOverlay {...transitionLoader} />}
+        {renderOverlays()}
         <div>
           {renderTopBar()}
           {renderError()}
         </div>
 
         <main className="my-auto py-4 space-y-4">
-          <section className="rounded-3xl border border-[#e9e6f4]/18 bg-[#0b0a1a]/88 p-6 text-center space-y-3 shadow-2xl">
+          <section className="anim-victim-reveal rounded-3xl border border-[#e9e6f4]/18 bg-[#0b0a1a]/88 p-6 text-center space-y-3 shadow-2xl">
             {vs?.executedName ? (
               <>
                 <Skull className="w-9 h-9 mx-auto text-[#fda4af]" />
@@ -1945,6 +2492,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
    * ======================================================================== */
   return (
     <div className="max-w-2xl mx-auto px-4 py-5 min-h-dvh flex flex-col space-y-4 anim-mist-wipe">
+      {renderOverlays()}
       {renderTopBar()}
 
       <section className="rounded-3xl border-2 border-[#f0b45a]/70 bg-[#0b0a1a]/88 p-6 text-center space-y-2.5 shadow-2xl">
@@ -2228,4 +2776,3 @@ export const OnlineModeScreen: React.FC<OnlineModeScreenProps> = (props) => {
   }
   return <OnlineEntryAndRoom {...props} />;
 };
-

@@ -173,6 +173,45 @@
   50% { transform: scaleY(1); }
 }
 
+/* === Kill, Execution & Death Animations === */
+@keyframes dkClawDraw {
+  0% { stroke-dashoffset: 380; opacity: 0; }
+  14% { opacity: 1; }
+  60% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0.25; }
+}
+
+@keyframes dkBloodVignetteFlash {
+  0% { opacity: 0; }
+  22% { opacity: 0.95; }
+  100% { opacity: 0.45; }
+}
+
+@keyframes dkImpactShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-7px, 4px, 0); }
+  36% { transform: translate3d(6px, -4px, 0); }
+  54% { transform: translate3d(-4px, 2px, 0); }
+  72% { transform: translate3d(3px, -2px, 0); }
+}
+
+@keyframes dkSkullFallen {
+  0% { opacity: 0; transform: scale(1.45) translateY(-10px); }
+  45% { opacity: 1; transform: scale(0.96) translateY(0); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes dkVictimReveal {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.97); box-shadow: 0 0 28px rgba(194,40,75,0.65); }
+  100% { opacity: 1; transform: translateY(0) scale(1); box-shadow: 0 0 0 rgba(194,40,75,0); }
+}
+
+@keyframes dkCardGrabVanish {
+  0% { transform: scale(1); opacity: 1; }
+  45% { transform: scale(1.06); opacity: 0.85; }
+  100% { transform: scale(0.92); opacity: 0.35; }
+}
+
 /* === Splash Screen Choreography (PRD 8.2) === */
 @keyframes dkMistPartLeft {
   0% { transform: translateX(0); opacity: 0.88; }
@@ -292,6 +331,14 @@
 .anim-voice-bar-2 { animation: dkVoiceBar 0.75s ease-in-out 0.18s infinite; }
 .anim-voice-bar-3 { animation: dkVoiceBar 0.75s ease-in-out 0.36s infinite; }
 .anim-voice-bar-4 { animation: dkVoiceBar 0.75s ease-in-out 0.54s infinite; }
+.anim-claw-1 { stroke-dasharray: 380; animation: dkClawDraw 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both; }
+.anim-claw-2 { stroke-dasharray: 380; animation: dkClawDraw 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both; }
+.anim-claw-3 { stroke-dasharray: 380; animation: dkClawDraw 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both; }
+.anim-blood-flash { animation: dkBloodVignetteFlash 0.9s ease-out both; }
+.anim-impact-shake { animation: dkImpactShake 0.38s ease-out 0.08s both; }
+.anim-skull-fallen { animation: dkSkullFallen 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+.anim-victim-reveal { animation: dkVictimReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-card-taken { animation: dkCardGrabVanish 0.45s ease-out both; }
 
 .anim-sp-mist-l { animation: dkMistPartLeft 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .anim-sp-mist-r { animation: dkMistPartRight 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards; }

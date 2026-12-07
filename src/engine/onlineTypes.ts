@@ -35,9 +35,25 @@ export interface OnlinePlayerPublic {
 }
 
 export interface OnlineWolfVoteInfo {
+  wolfSessionId: string;
   wolfName: string;
   targetIds: string[];
   alfaConvert: boolean;
+  locked: boolean;
+}
+
+export interface OnlineWolfChatMessage {
+  id: string;
+  senderName: string;
+  text: string;
+  createdAt: number;
+  isMine: boolean;
+}
+
+export interface OnlineTakenCardSlot {
+  slotIndex: number;
+  takerName: string;
+  isMine: boolean;
 }
 
 export interface OnlinePrivateMe {
@@ -79,6 +95,9 @@ export interface OnlinePrivateMe {
   wolfRequiredTargets: number;
   canAlfaConvert: boolean;
   wolfPackVotes: OnlineWolfVoteInfo[];
+  wolfChat: OnlineWolfChatMessage[];
+  myWolfDraftTargets: string[];
+  myWolfDraftAlfaConvert: boolean;
   peramalResult: { targetName: string; isWolf: boolean } | null;
   witchHealUsed: boolean;
   witchPoisonUsed: boolean;
@@ -128,6 +147,7 @@ export interface OnlineRoomView {
   players: OnlinePlayerPublic[];
   pickedCount: number;
   remainingCardsCount: number;
+  takenCardSlots: OnlineTakenCardSlot[];
   nightProgress: {
     submittedCount: number;
     expectedCount: number;
@@ -150,6 +170,8 @@ export interface OnlineNightPayload {
   healTargetId?: string | null;
   poisonTargetId?: string | null;
   skip?: boolean;
+  /** For Werewolf live discussion voting: false = draft vote (can change), true = locked final choice */
+  locked?: boolean;
 }
 
 export type OnlineGameEvent = NightEventLog;

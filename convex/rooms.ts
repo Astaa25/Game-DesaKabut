@@ -39,8 +39,10 @@ import type {
   OnlinePrivateMe,
   OnlineRoomStatus,
   OnlineRoomView,
+  OnlineTakenCardSlot,
   OnlineVoiceMode,
   OnlineVotePublic,
+  OnlineWolfChatMessage,
   OnlineWolfVoteInfo,
 } from '../src/engine/onlineTypes';
 import { isWolfPackRole, ROLES } from '../src/engine/roles';
@@ -179,9 +181,11 @@ function computeWolfConsensusTargets(
         : ROLES[role].name;
 
     wolfVotes.push({
+      wolfSessionId: String(sub.sessionId),
       wolfName: playerName,
       targetIds: targets,
       alfaConvert: Boolean(payload.alfaConvert),
+      locked: payload.locked !== false,
     });
 
     if (role === 'serigala_alfa' && payload.alfaConvert && !state.alfaUsedConvert) {
@@ -843,7 +847,24 @@ export const pickCard = mutation({
 
     const players = await getRoomPlayers(ctx.db, room._id);
     const me = players.find((p) => p.sessionId === args.sessionId);
-    if (!me || me.pickedCard) return;
+    if (!me) return;
+    if (me.pickedCard) {
+      throw new Error('Kamu sudah mengambil kartu peranmu.');
+    }
+
+    if (args.slotIndex < 0 || args.slotIndex >= players.length) {
+      throw new Error('Posisi kartu tidak valid.');
+    }
+
+    // Competitive card-grab check (serializable transaction prevents duplicate picks!)
+    const alreadyTaken = players.find(
+      (p) => p.pickedCard && p.pickedCardSlot === args.slotIndex
+    );
+    if (alreadyTaken) {
+      throw new Error(
+        `Telat! Kartu itu baru saja direbut oleh ${alreadyTaken.name}. Cepat pilih kartu lain!`
+      );
+    }
 
     const remaining = [...(room.remainingDeck as string[])];
     const drawnRole = (remaining.pop() as RoleId | undefined) ?? 'warga';
@@ -859,14 +880,6 @@ export const pickCard = mutation({
       remainingDeck: remaining,
       lastActivityAt: Date.now(),
     });
-
-    // Check if everyone has picked
-    const allPicked = players.every((p) => p._id === me._id || Boolean(p.pickedCard));
-    if (allPicked) {
-      // Wait — give the last player 1 tap/host button OR wait? Actually let host or 3s timer?
-      // Wait: if we auto-transition immediately, the last player wouldn't have time to read their card!
-      // Instead we leave status = 'picking' with all picked, OR let the last player read their card and click "Lanjut ke Malam 1" (host or when all confirm)!
-    }
   },
 });
 
@@ -881,6 +894,18 @@ export const beginNightFromPicking = mutation({
     if (room.hostSessionId !== args.sessionId) {
       throw new Error('Menunggu host memulai Malam 1.');
     }
+
+    const players = await getRoomPlayers(ctx.db, room._id);
+    const now = Date.now();
+    const unpickedConnected = players.filter(
+      (p) => !p.pickedCard && now - Number(p.lastSeenAt) < DISCONNECT_THRESHOLD_MS
+    );
+    if (unpickedConnected.length > 0) {
+      throw new Error(
+        `Belum semua pemain memilih kartu! Masih menunggu ${unpickedConnected.length} pemain lagi.`
+      );
+    }
+
     await finalizePickingAndStartNight(ctx.db, room);
   },
 });
@@ -909,8 +934,11 @@ export const submitNightAction = mutation({
     if (actionKind === 'none') return;
 
     const now = Date.now();
+    const rawPayload = (args.payload ?? {}) as OnlineNightPayload;
+    const isLocked = rawPayload.locked !== false;
     const enrichedPayload = {
-      ...(args.payload as Record<string, unknown>),
+      ...rawPayload,
+      locked: isLocked,
       voterName: actor.name,
     };
 
@@ -941,12 +969,19 @@ export const submitNightAction = mutation({
     await ctx.db.patch(meRow._id, { lastSeenAt: now });
     await ctx.db.patch(room._id, { lastActivityAt: now });
 
-    // Check if ALL expected actors for tonight have submitted
+    // Only check auto-resolve when this submission is locked!
+    if (!isLocked) return;
+
+    // Check if ALL expected actors for tonight have LOCKED their action
     const allSubs = await ctx.db
       .query('nightSubmissions')
       .withIndex('by_room_round', (q) => q.eq('roomId', room._id).eq('round', state.round))
       .collect();
-    const submittedSessions = new Set(allSubs.map((s) => String(s.sessionId)));
+    const lockedSessions = new Set(
+      allSubs
+        .filter((s) => (s.payload as OnlineNightPayload | undefined)?.locked !== false)
+        .map((s) => String(s.sessionId))
+    );
 
     const expectedActors = players.filter((rp) => {
       if (!rp.playerEngineId) return false;
@@ -957,10 +992,52 @@ export const submitNightAction = mutation({
 
     if (
       expectedActors.length > 0 &&
-      expectedActors.every((rp) => submittedSessions.has(String(rp.sessionId)))
+      expectedActors.every((rp) => lockedSessions.has(String(rp.sessionId)))
     ) {
       await finalizeNight(ctx.db, room);
     }
+  },
+});
+
+/**
+ * Private Werewolf Pack Night Discussion Chat (strictly verified wolf-only!).
+ */
+export const sendWolfMessage = mutation({
+  args: {
+    code: v.string(),
+    sessionId: v.string(),
+    text: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const room = await getRoomByCode(ctx.db, args.code);
+    if (!room || room.status !== 'night') return;
+
+    const state = parseGameState(room);
+    if (!state) return;
+
+    const players = await getRoomPlayers(ctx.db, room._id);
+    const meRow = players.find((p) => p.sessionId === args.sessionId);
+    if (!meRow || !meRow.playerEngineId) return;
+
+    const actor = state.players.find((p) => p.id === meRow.playerEngineId);
+    if (!actor || !actor.alive || !isWolfPackRole(actor.role)) {
+      throw new Error('Hanya kawanan Werewolf yang hidup yang bisa berdiskusi di sini.');
+    }
+
+    const clean = args.text.trim().slice(0, 160);
+    if (!clean) return;
+
+    const now = Date.now();
+    await ctx.db.insert('wolfMessages', {
+      roomId: room._id,
+      round: state.round,
+      senderSessionId: args.sessionId,
+      senderName: actor.name,
+      text: clean,
+      createdAt: now,
+    });
+    await ctx.db.patch(meRow._id, { lastSeenAt: now });
+    await ctx.db.patch(room._id, { lastActivityAt: now });
   },
 });
 
@@ -1246,6 +1323,12 @@ export const restartLobby = mutation({
         .withIndex('by_room_round', (q) => q.eq('roomId', room._id).eq('round', r))
         .collect();
       for (const b of bals) await ctx.db.delete(b._id);
+
+      const wmsgs = await ctx.db
+        .query('wolfMessages')
+        .withIndex('by_room_round', (q) => q.eq('roomId', room._id).eq('round', r))
+        .collect();
+      for (const m of wmsgs) await ctx.db.delete(m._id);
     }
 
     const count = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, players.length));
@@ -1288,6 +1371,12 @@ export const cleanupExpiredRooms = internalMutation({
           .withIndex('by_room_round', (q) => q.eq('roomId', room._id).eq('round', r))
           .collect();
         for (const b of bals) await ctx.db.delete(b._id);
+
+        const wmsgs = await ctx.db
+          .query('wolfMessages')
+          .withIndex('by_room_round', (q) => q.eq('roomId', room._id).eq('round', r))
+          .collect();
+        for (const m of wmsgs) await ctx.db.delete(m._id);
       }
 
       await ctx.db.delete(room._id);
@@ -1439,11 +1528,35 @@ export const getRoomView = query({
         }
       }
 
-      // Wolf pack live vote consensus (ONLY visible to wolves!)
+      // Wolf pack live vote consensus & private wolf chat (STRICTLY wolf-only!)
+      const isCallerWolf = Boolean(myRole && isWolfPackRole(myRole));
       const wolfConsensus =
-        status === 'night' && state && myRole && isWolfPackRole(myRole)
+        status === 'night' && state && isCallerWolf
           ? computeWolfConsensusTargets(state, roundSubs)
           : null;
+
+      let wolfChat: OnlineWolfChatMessage[] = [];
+      if (status === 'night' && state && isCallerWolf) {
+        const rawMsgs = await ctx.db
+          .query('wolfMessages')
+          .withIndex('by_room_round', (q) =>
+            q.eq('roomId', room._id).eq('round', state.round)
+          )
+          .collect();
+        wolfChat = rawMsgs
+          .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+          .slice(-40)
+          .map((m) => ({
+            id: String(m._id),
+            senderName: String(m.senderName),
+            text: String(m.text),
+            createdAt: Number(m.createdAt),
+            isMine: m.senderSessionId === args.sessionId,
+          }));
+      }
+
+      const mySubPayload = (mySub?.payload ?? {}) as OnlineNightPayload;
+      const myHasLockedAction = Boolean(mySub && mySubPayload.locked !== false);
 
       // Penyihir threatened victims (ONLY visible to Penyihir once wolves pick!)
       let witchThreatenedVictims: Array<{ playerId: string; name: string }> = [];
@@ -1484,7 +1597,7 @@ export const getRoomView = query({
         wolfTeammates,
         tukangTeammates,
         canActTonight: nightRoleActionKind !== 'none',
-        hasActedTonight: Boolean(mySub),
+        hasActedTonight: myHasLockedAction,
         nightRoleActionKind,
         lastDoctorTargetId:
           myRole === 'dokter' && state ? state.lastDoctorTargetId : null,
@@ -1497,6 +1610,9 @@ export const getRoomView = query({
             getWerewolfTargetCount(state) === 1
         ),
         wolfPackVotes: wolfConsensus?.wolfVotes ?? [],
+        wolfChat,
+        myWolfDraftTargets: isCallerWolf ? mySubPayload.targetIds ?? [] : [],
+        myWolfDraftAlfaConvert: isCallerWolf ? Boolean(mySubPayload.alfaConvert) : false,
         peramalResult,
         witchHealUsed: myRole === 'penyihir' && state ? state.witchHealUsed : false,
         witchPoisonUsed: myRole === 'penyihir' && state ? state.witchPoisonUsed : false,
@@ -1517,6 +1633,17 @@ export const getRoomView = query({
     );
 
     const aliveCount = state ? getAlivePlayers(state).length : roomPlayers.length;
+    const lockedNightCount = roundSubs.filter(
+      (s) => (s.payload as OnlineNightPayload | undefined)?.locked !== false
+    ).length;
+
+    const takenCardSlots: OnlineTakenCardSlot[] = roomPlayers
+      .filter((rp) => rp.pickedCard && typeof rp.pickedCardSlot === 'number')
+      .map((rp) => ({
+        slotIndex: Number(rp.pickedCardSlot),
+        takerName: String(rp.name),
+        isMine: rp.sessionId === args.sessionId,
+      }));
 
     return {
       code: String(room.code),
@@ -1533,8 +1660,9 @@ export const getRoomView = query({
       players: publicPlayers,
       pickedCount: roomPlayers.filter((p) => Boolean(p.pickedCard)).length,
       remainingCardsCount: (room.remainingDeck as string[]).length,
+      takenCardSlots,
       nightProgress: {
-        submittedCount: roundSubs.length,
+        submittedCount: lockedNightCount,
         expectedCount: expectedNightActors,
       },
       voteProgress: {
