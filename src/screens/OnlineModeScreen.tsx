@@ -354,6 +354,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
   // Privacy Eye Toggle (DEFAULT HIDDEN so nobody peeking sees your role!)
   const [roleVisible, setRoleVisible] = useState(false);
   const [roleSheetOpen, setRoleSheetOpen] = useState(false);
+  const [morningPeramalOpen, setMorningPeramalOpen] = useState(false);
 
   // Picking card local UI state
   const [cardFlipped, setCardFlipped] = useState(false);
@@ -541,6 +542,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
       setHunterChoice(null);
       setWolfMsgInput('');
       setRoleSheetOpen(false);
+      setMorningPeramalOpen(false);
       if (room.status === 'picking') {
         setCardFlipped(false);
         setHidePickedCard(false);
@@ -823,6 +825,27 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             <p className="text-xs text-[#e9e6f4]/85 leading-relaxed">{def.ability}</p>
             <p className="text-[11px] text-[#f0b45a]/90 pt-1">{def.winCondition}</p>
           </div>
+
+          {me.peramalResult && (
+            <div
+              className="rounded-xl border p-3 space-y-1.5 text-center bg-[#180f33]"
+              style={{ borderColor: `${ROLES[me.peramalResult.role].accentHex}88` }}
+            >
+              <div className="text-[11px] uppercase tracking-wider text-[#e9e6f4]/70">
+                Terawangan Malam {room.round}: {me.peramalResult.targetName}
+              </div>
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                <RoleSummaryBadge roleId={me.peramalResult.role} />
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getTeamBadgeClass(
+                    me.peramalResult.team
+                  )}`}
+                >
+                  {getTeamLabel(me.peramalResult.team)}
+                </span>
+              </div>
+            </div>
+          )}
 
           {me.loverName && (
             <div className="rounded-xl border border-[#f472b6]/45 bg-[#f472b6]/15 p-2.5 text-xs text-[#fbcfe8] inline-flex items-center gap-1.5">
@@ -2445,6 +2468,55 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               </div>
             ))}
           </section>
+
+          {/* Private Peramal Exact Role Inspection Recap (tap Eye to peek safely!) */}
+          {me.peramalResult && (
+            <section className="rounded-2xl border border-[#c084fc]/45 bg-[#160d2d]/90 p-3.5 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setMorningPeramalOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {morningPeramalOpen ? (
+                    <Eye className="w-4 h-4 text-[#c084fc] shrink-0" />
+                  ) : (
+                    <EyeOff className="w-4 h-4 text-[#c084fc] shrink-0" />
+                  )}
+                  <span className="text-xs font-semibold text-[#e9d5ff] truncate">
+                    Hasil Terawangan Peramal (Privat)
+                  </span>
+                </div>
+                <span className="text-[11px] text-[#f0b45a] shrink-0">
+                  {morningPeramalOpen ? 'Tutup' : 'Intip Peran'}
+                </span>
+              </button>
+
+              {morningPeramalOpen && (
+                <div
+                  className="rounded-xl border p-3 text-center space-y-1.5 bg-[#0b0a1a]/80"
+                  style={{ borderColor: `${ROLES[me.peramalResult.role].accentHex}88` }}
+                >
+                  <div className="text-[11px] text-[#e9e6f4]/70">
+                    Peran Pasti <strong>{me.peramalResult.targetName}</strong>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    <RoleSummaryBadge roleId={me.peramalResult.role} />
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getTeamBadgeClass(
+                        me.peramalResult.team
+                      )}`}
+                    >
+                      {getTeamLabel(me.peramalResult.team)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#e9e6f4]/75">
+                    {ROLES[me.peramalResult.role].shortDesc}
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
 
           {summary?.pendingHunterPlayerId && (
             <section className="rounded-3xl border-2 border-[#fb923c] bg-[#1a0d18]/92 p-5 space-y-3">

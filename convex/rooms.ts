@@ -1651,24 +1651,41 @@ export const getRoomView = query({
           ? getNightActionKindForPlayer(state, myEnginePlayer)
           : 'none';
 
-      // Peramal private inspection result (if already submitted tonight)
+      // Peramal private inspection result (persists through Morning/Voting of the same round so
+      // Peramal never misses the exact role even if they locked their action last at night!)
       let peramalResult: OnlinePrivateMe['peramalResult'] = null;
       if (
-        status === 'night' &&
         state &&
         myRole === 'peramal' &&
-        mySub &&
-        (mySub.payload as OnlineNightPayload)?.targetIds?.[0]
+        (status === 'night' ||
+          status === 'morning' ||
+          status === 'voting' ||
+          status === 'tiebreak' ||
+          status === 'vote_result')
       ) {
-        const tid = (mySub.payload as OnlineNightPayload).targetIds![0];
-        const target = state.players.find((p) => p.id === tid);
-        if (target) {
-          peramalResult = {
-            targetName: target.name,
-            role: target.role,
-            team: target.team,
-            isWolf: inspectAsPeramal(state, tid),
-          };
+        const peramalSub =
+          status === 'night'
+            ? mySub
+            : await ctx.db
+                .query('nightSubmissions')
+                .withIndex('by_room_round_session', (q) =>
+                  q
+                    .eq('roomId', room._id)
+                    .eq('round', state.round)
+                    .eq('sessionId', args.sessionId)
+                )
+                .first();
+        const tid = (peramalSub?.payload as OnlineNightPayload | undefined)?.targetIds?.[0];
+        if (tid) {
+          const target = state.players.find((p) => p.id === tid);
+          if (target) {
+            peramalResult = {
+              targetName: target.name,
+              role: target.role,
+              team: target.team,
+              isWolf: inspectAsPeramal(state, tid),
+            };
+          }
         }
       }
 
