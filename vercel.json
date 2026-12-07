@@ -1,0 +1,20 @@
+{
+  "headers": [
+    {
+      "source": "/audio/vo/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!audio/|assets/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
+

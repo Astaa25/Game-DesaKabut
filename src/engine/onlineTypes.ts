@@ -1,0 +1,156 @@
+import type {
+  DeathRecord,
+  NightEventLog,
+  RoleComposition,
+  RoleId,
+  Team,
+  WinnerInfo,
+} from './types';
+
+export type OnlineRoomStatus =
+  | 'lobby'
+  | 'picking'
+  | 'night'
+  | 'morning'
+  | 'voting'
+  | 'vote_result'
+  | 'ended';
+
+export type OnlineVoiceMode = 'all' | 'host_only' | 'off';
+
+export interface OnlinePlayerPublic {
+  sessionId: string;
+  playerId: string | null;
+  name: string;
+  isHost: boolean;
+  ready: boolean;
+  pickedCard: boolean;
+  connected: boolean;
+  alive: boolean;
+  /** Only populated when player is dead, Kepala Desa, or game has ended! */
+  revealedRole: RoleId | null;
+  originalRole: RoleId | null;
+  diedOnRound: number | null;
+  hasVoted: boolean;
+}
+
+export interface OnlineWolfVoteInfo {
+  wolfName: string;
+  targetIds: string[];
+  alfaConvert: boolean;
+}
+
+export interface OnlinePrivateMe {
+  sessionId: string;
+  playerId: string | null;
+  name: string;
+  isHost: boolean;
+  ready: boolean;
+  pickedCard: boolean;
+  alive: boolean;
+  role: RoleId | null;
+  originalRole: RoleId | null;
+  team: Team | null;
+  enchanted: boolean;
+  convertedToWolf: boolean;
+  loverName: string | null;
+  /** Visible ONLY to wolf pack & Antek */
+  wolfTeammates: Array<{ playerId: string; name: string; role: RoleId; alive: boolean }>;
+  /** Visible ONLY to Tukang */
+  tukangTeammates: Array<{ playerId: string; name: string; alive: boolean }>;
+  /** Night action state (private) */
+  canActTonight: boolean;
+  hasActedTonight: boolean;
+  nightRoleActionKind:
+    | 'none'
+    | 'info_only'
+    | 'peniru'
+    | 'cupid'
+    | 'anak_liar'
+    | 'peramal'
+    | 'dokter'
+    | 'pengawal'
+    | 'werewolf_pack'
+    | 'serigala_putih'
+    | 'pembunuh_berantai'
+    | 'penyihir'
+    | 'peniup_seruling';
+  lastDoctorTargetId: string | null;
+  wolfRequiredTargets: number;
+  canAlfaConvert: boolean;
+  wolfPackVotes: OnlineWolfVoteInfo[];
+  peramalResult: { targetName: string; isWolf: boolean } | null;
+  witchHealUsed: boolean;
+  witchPoisonUsed: boolean;
+  witchThreatenedVictims: Array<{ playerId: string; name: string }>;
+  /** Voting state (private) */
+  hasVoted: boolean;
+  myVoteTargetId: string | 'abstain' | null;
+  /** Pemburu final shot (ONLY true for the dead Pemburu who needs to shoot!) */
+  mustShootAsHunter: boolean;
+}
+
+export interface OnlineMorningPublic {
+  round: number;
+  deaths: DeathRecord[];
+  publicNotices: string[];
+  pendingHunterPlayerId: string | null;
+  pendingHunterName: string | null;
+}
+
+export interface OnlineVotePublic {
+  round: number;
+  executedPlayerId: string | null;
+  executedName: string | null;
+  executedRole: RoleId | null;
+  isTie: boolean;
+  decidedByKepalaDesa: boolean;
+  deaths: DeathRecord[];
+  leaderboard: Array<{ playerId: string; name: string; votes: number }>;
+  abstainCount: number;
+  totalVoters: number;
+  pendingHunterPlayerId: string | null;
+  pendingHunterName: string | null;
+}
+
+export interface OnlineRoomView {
+  code: string;
+  status: OnlineRoomStatus;
+  round: number;
+  composition: RoleComposition;
+  voiceMode: OnlineVoiceMode;
+  discussionSeconds: number;
+  nightActionSeconds: number;
+  votingSeconds: number;
+  phaseEndsAt: number | null;
+  serverNow: number;
+  hostDisconnected: boolean;
+  players: OnlinePlayerPublic[];
+  pickedCount: number;
+  remainingCardsCount: number;
+  nightProgress: {
+    submittedCount: number;
+    expectedCount: number;
+  };
+  voteProgress: {
+    votedCount: number;
+    totalAlive: number;
+  };
+  morningSummary: OnlineMorningPublic | null;
+  voteSummary: OnlineVotePublic | null;
+  winner: WinnerInfo | null;
+  history: string[];
+  loversRevealed: [string, string] | null; // Only revealed when status === 'ended'
+  me: OnlinePrivateMe | null;
+}
+
+export interface OnlineNightPayload {
+  targetIds?: string[];
+  alfaConvert?: boolean;
+  healTargetId?: string | null;
+  poisonTargetId?: string | null;
+  skip?: boolean;
+}
+
+export type OnlineGameEvent = NightEventLog;
+
