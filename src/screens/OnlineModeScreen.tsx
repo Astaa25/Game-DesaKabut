@@ -1009,11 +1009,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
           )}
         </section>
 
-        {/* Online Settings */}
+        {/* Online Settings (2x2 Grid: Voice, Hide Dead Roles, Discussion 60s, Voting 45s) */}
         <section className="rounded-3xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/78 backdrop-blur-md p-4 sm:p-5 space-y-3">
-          <h3 className="font-storybook text-xl text-[#e9e6f4]">Setelan Suara &amp; Timer</h3>
+          <h3 className="font-storybook text-xl text-[#e9e6f4]">
+            Setelan Permainan, Suara &amp; Timer
+          </h3>
 
           <div className="grid grid-cols-2 gap-2.5 text-xs">
+            {/* Voice Mode */}
             <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
               <div className="text-[#e9e6f4]/70 font-medium">Narator Suara Online</div>
               {me.isHost ? (
@@ -1033,7 +1036,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                           updateSettingsMut({ code, sessionId, voiceMode: val })
                         )
                       }
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
                         room.voiceMode === val
                           ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
                           : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
@@ -1048,14 +1051,101 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                   {room.voiceMode === 'all'
                     ? 'Semua Perangkat'
                     : room.voiceMode === 'host_only'
-                      ? 'Hanya Perangkat Host'
+                      ? 'Hanya Host'
                       : 'Mati'}
                 </div>
               )}
             </div>
 
+            {/* Hide Dead Roles */}
             <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
-              <div className="text-[#e9e6f4]/70 font-medium">Batas Waktu Aksi Malam / Voting</div>
+              <div className="text-[#e9e6f4]/70 font-medium">Peran Pemain Mati</div>
+              {me.isHost ? (
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      safeRun(() =>
+                        updateSettingsMut({ code, sessionId, hideDeadRoles: false })
+                      )
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      !room.hideDeadRoles
+                        ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                    }`}
+                  >
+                    Terbuka
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      safeRun(() =>
+                        updateSettingsMut({ code, sessionId, hideDeadRoles: true })
+                      )
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                      room.hideDeadRoles
+                        ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                    }`}
+                  >
+                    <EyeOff className="w-3 h-3" />
+                    <span>Sembunyikan</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="text-sm font-semibold text-[#f0b45a]">
+                  {room.hideDeadRoles ? 'Dirahasiakan' : 'Diumumkan'}
+                </div>
+              )}
+            </div>
+
+            {/* Discussion Timer (Default 60s = 1 menit) */}
+            <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
+              <div className="text-[#e9e6f4]/70 font-medium">Waktu Diskusi</div>
+              {me.isHost ? (
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    [45, '45d'],
+                    [60, '1 mnt'],
+                    [90, '90d'],
+                    [120, '2 mnt'],
+                  ].map(([sec, lbl]) => (
+                    <button
+                      key={String(sec)}
+                      type="button"
+                      onClick={() =>
+                        safeRun(() =>
+                          updateSettingsMut({
+                            code,
+                            sessionId,
+                            discussionSeconds: Number(sec),
+                          })
+                        )
+                      }
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        room.discussionSeconds === Number(sec)
+                          ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
+                          : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-sm font-semibold text-[#e9e6f4]">
+                  {room.discussionSeconds === 60
+                    ? '1 menit'
+                    : `${room.discussionSeconds} detik`}
+                </div>
+              )}
+            </div>
+
+            {/* Voting & Night Timer (Default 45s) */}
+            <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
+              <div className="text-[#e9e6f4]/70 font-medium">Waktu Voting &amp; Malam</div>
               {me.isHost ? (
                 <div className="flex flex-wrap gap-1">
                   {[30, 45, 60, 90].map((sec) => (
@@ -1073,7 +1163,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                         )
                       }
                       className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                        room.nightActionSeconds === sec
+                        room.votingSeconds === sec
                           ? 'border-[#f0b45a] bg-[#f0b45a]/20 text-[#f0b45a]'
                           : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
                       }`}
@@ -1084,7 +1174,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                 </div>
               ) : (
                 <div className="text-sm font-semibold text-[#e9e6f4]">
-                  {room.nightActionSeconds} detik / fase
+                  {room.votingSeconds} detik
                 </div>
               )}
             </div>
@@ -1641,12 +1731,36 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                 </h2>
                 <p className="text-xs sm:text-sm text-[#e9e6f4]/75 max-w-xs mx-auto leading-relaxed">
                   {me.peramalResult
-                    ? `Hasil terawanganmu: ${me.peramalResult.targetName} adalah ${
-                        me.peramalResult.isWolf ? 'WEREWOLF!' : 'BUKAN WEREWOLF.'
-                      }`
+                    ? 'Hasil terawanganmu malam ini:'
                     : 'Tetap tenang di layarmu agar tidak membocorkan siapa yang sedang beraksi malam ini.'}
                 </p>
               </div>
+
+              {me.peramalResult && (
+                <div
+                  className="rounded-2xl border-2 p-4 space-y-2 bg-[#140d2a]/90"
+                  style={{
+                    borderColor: `${ROLES[me.peramalResult.role].accentHex}aa`,
+                  }}
+                >
+                  <div className="text-xs uppercase tracking-widest text-[#e9e6f4]/65">
+                    Peran Pasti {me.peramalResult.targetName}
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <RoleSummaryBadge roleId={me.peramalResult.role} />
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${getTeamBadgeClass(
+                        me.peramalResult.team
+                      )}`}
+                    >
+                      {getTeamLabel(me.peramalResult.team)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#e9e6f4]/75">
+                    {ROLES[me.peramalResult.role].shortDesc}
+                  </p>
+                </div>
+              )}
 
               {me.loverName && (
                 <div className="rounded-2xl border border-[#f472b6]/40 bg-[#f472b6]/14 p-3 text-xs text-[#fbcfe8] inline-flex items-center gap-2">
@@ -2087,10 +2201,24 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
             <h2 className="font-storybook text-4xl text-[#f0b45a]">
               {deaths.length === 0 ? 'Pagi yang Damai' : `Kabar Duka • Hari ${room.round}`}
             </h2>
+            {secLeft !== null && !room.winner && !summary?.pendingHunterPlayerId && (
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#f0b45a]/40 bg-[#2a1650]/75 text-xs font-mono font-semibold text-[#fde68a]">
+                <Clock className="w-3.5 h-3.5 text-[#f0b45a]" />
+                <span>
+                  {secLeft > 0
+                    ? `Waktu Diskusi: ${Math.floor(secLeft / 60)}:${(secLeft % 60)
+                        .toString()
+                        .padStart(2, '0')}`
+                    : 'Waktu Diskusi Habis — Siap Voting!'}
+                </span>
+              </div>
+            )}
             <p className="text-sm text-[#e9e6f4]/80">
               {deaths.length === 0
                 ? 'Semalam berlalu dengan tenang. Tidak ada warga yang gugur.'
-                : 'Berikut warga Desa Kabut yang gugur semalam beserta perannya:'}
+                : room.hideDeadRoles
+                  ? 'Berikut warga Desa Kabut yang gugur semalam (peran dirahasiakan):'
+                  : 'Berikut warga Desa Kabut yang gugur semalam beserta perannya:'}
             </p>
 
             {deaths.length > 0 && (
@@ -2110,7 +2238,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                           {p.name}
                         </span>
                       </div>
-                      {p.revealedRole && <RoleSummaryBadge roleId={p.revealedRole} />}
+                      {p.revealedRole ? (
+                        <RoleSummaryBadge roleId={p.revealedRole} />
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70 shrink-0">
+                          <EyeOff className="w-3 h-3" />
+                          <span>Dirahasiakan</span>
+                        </span>
+                      )}
                     </div>
                   );
                 })}
@@ -2356,7 +2491,14 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                   Suara Terbanyak — Dieksekusi
                 </p>
                 <h2 className="font-storybook text-4xl text-[#e9e6f4]">{vs.executedName}</h2>
-                {vs.executedRole && <RoleSummaryBadge roleId={vs.executedRole} />}
+                {vs.executedRole ? (
+                  <RoleSummaryBadge roleId={vs.executedRole} />
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/75">
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>Peran Dirahasiakan</span>
+                  </span>
+                )}
                 {vs.decidedByKepalaDesa && (
                   <p className="text-xs text-[#fde68a]">
                     Suara seri ditentukan oleh Kepala Desa.

@@ -16,6 +16,7 @@ import {
   getActiveNightSteps,
   getUnprotectedWolfVictims,
   inspectAsPeramal,
+  inspectRoleAsPeramal,
   resolveHunterShot,
   resolveNight,
   resolveVoting,
@@ -150,6 +151,9 @@ describe('Urutan Malam & Resolusi Aksi (PRD 7.3 & 7.4)', () => {
 
     expect(inspectAsPeramal(state, 'p_1')).toBe(true);
     expect(inspectAsPeramal(state, 'p_2')).toBe(false);
+    expect(inspectRoleAsPeramal(state, 'p_1')).toBe('werewolf');
+    expect(inspectRoleAsPeramal(state, 'p_2')).toBe('pengawal');
+    expect(inspectRoleAsPeramal(state, 'p_3')).toBe('peramal');
 
     const res = resolveNight(state, {
       pengawalTargetId: 'p_3',

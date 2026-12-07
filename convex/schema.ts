@@ -21,6 +21,7 @@ export default defineSchema({
       v.literal('host_only'),
       v.literal('off')
     ),
+    hideDeadRoles: v.optional(v.boolean()),
     discussionSeconds: v.number(),
     nightActionSeconds: v.number(),
     votingSeconds: v.number(),

@@ -80,7 +80,7 @@ Alur dibuat bertahap (wizard) agar setiap layar pendek dan pemain tidak perlu me
 **Langkah 1: Jumlah peserta**
 
 - Pilih jumlah peserta dengan tombol plus dan minus: minimal 5, maksimal 25. Tidak ada batas lain.
-- Di layar yang sama ada setelan narator manusia (default mati, jadi narator suara otomatis).
+- Di layar yang sama ada setelan narator manusia (default mati, jadi narator suara otomatis), opsi **Sembunyikan Peran yang Mati** (default mati), dan **Mode Cepat**.
 - Setelah jumlah ditentukan, tekan Lanjut.
 
 **Langkah 2: Komposisi peran (dinamis)**
@@ -149,7 +149,7 @@ Alur dibuat bertahap (wizard) agar setiap layar pendek dan pemain tidak perlu me
 | Peran | Kemampuan | Aktif |
 |---|---|---|
 | Warga | Tidak punya kemampuan. Andalkan diskusi dan voting. | Siang |
-| Peramal | Memeriksa satu pemain, mendapat jawaban "werewolf" atau "bukan werewolf". | Tiap malam |
+| Peramal | Memeriksa satu pemain, mendapat tahu peran pastinya secara tepat. | Tiap malam |
 | Dokter | Melindungi satu pemain dari serangan malam. Tidak boleh melindungi orang yang sama dua malam berturut-turut. Boleh melindungi diri sendiri. | Tiap malam |
 | Pemburu | Saat mati, dengan cara apa pun, menembak satu pemain pilihannya. | Saat mati |
 | Penyihir | Punya satu ramuan penyembuh dan satu ramuan racun, masing-masing sekali pakai. Diberi tahu siapa korban werewolf sebelum memilih. | Tiap malam |
@@ -182,7 +182,8 @@ Alur dibuat bertahap (wizard) agar setiap layar pendek dan pemain tidak perlu me
 ### 7.2 Aturan khusus
 
 - **Kekasih (Cupid):** pasangan kekasih tahu satu sama lain. Jika pasangan terdiri dari dua orang beda tim, mereka menang hanya bila keduanya jadi yang terakhir hidup (di luar kondisi menang timnya).
-- **Peran terbuka saat mati:** setiap pemain yang mati, baik karena voting maupun serangan malam, perannya diumumkan.
+- **Peran saat mati (dapat diatur):** secara default peran pemain yang mati diumumkan; host/pengaturan awal dapat mengaktifkan **Sembunyikan Peran yang Mati** agar peran tetap rahasia hingga permainan berakhir.
+- **Timer default:** diskusi 1 menit (60 detik) dan voting 45 detik (dapat disesuaikan).
 - **Voting seri:** tidak ada yang dieksekusi. Jika Kepala Desa ada, suaranya jadi penentu.
 - **Penyihir dan Dokter:** ramuan penyembuh dan perlindungan Dokter tidak menumpuk (korban yang sudah dilindungi tidak butuh ramuan). Racun Penyihir tidak bisa dicegah Dokter.
 - **Peran dengan syarat satu kali (Alfa, Penyihir):** status pemakaian disimpan, bukan diingat pemain.

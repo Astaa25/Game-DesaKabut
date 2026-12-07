@@ -41,6 +41,7 @@ interface VotingScreenProps {
   soundEnabled: boolean;
   humanNarrator: boolean;
   fastMode: boolean;
+  hideDeadRoles: boolean;
   voiceProfile: VoiceProfile;
   browserVoiceURI: string;
   onSubmitVote: (summary: SecretVoteSummary) => void;
@@ -57,6 +58,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
   soundEnabled,
   humanNarrator,
   fastMode,
+  hideDeadRoles,
   voiceProfile,
   browserVoiceURI,
   onSubmitVote,
@@ -70,9 +72,10 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     [alivePlayers]
   );
 
-  // Discussion timer (default 90s)
-  const [secondsLeft, setSecondsLeft] = useState(90);
+  // Discussion timer (default 60s = 1 menit) & per-ballot voting timer (45s)
+  const [secondsLeft, setSecondsLeft] = useState(60);
   const [timerRunning, setTimerRunning] = useState(false);
+  const [voteSecondsLeft, setVoteSecondsLeft] = useState(45);
 
   // Secret per-player voting state
   const [stage, setStage] = useState<'discussion' | 'handoff' | 'pick'>('discussion');
@@ -135,10 +138,14 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     if (voteResult.executedPlayerId) {
       const target = gameState.players.find((p) => p.id === voteResult.executedPlayerId);
       if (target) {
+        const tail =
+          hideDeadRoles && !ROLES[target.role].publicFromStart
+            ? `${target.name} dieksekusi oleh warga. Perannya tetap menjadi rahasia kabut.`
+            : `${target.name} dieksekusi, dan ternyata ia adalah ${ROLES[target.role].name}.`;
         narrator.speakSequence([GENERAL_SCRIPTS.votingExecutedIntro[0]], {
           ...narratorOpts,
           cue: 'vote-reveal',
-          dynamicTailText: `${target.name} dieksekusi, dan ternyata ia adalah ${ROLES[target.role].name}.`,
+          dynamicTailText: tail,
         });
       }
     } else if (voteResult.isTie) {
@@ -161,6 +168,16 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     }, 1000);
     return () => window.clearInterval(id);
   }, [timerRunning, secondsLeft]);
+
+  // 45-second voting countdown during secret ballot pick
+  useEffect(() => {
+    if (stage !== 'pick' || voteResult) return;
+    setVoteSecondsLeft(45);
+    const id = window.setInterval(() => {
+      setVoteSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [stage, voterIdx, voteResult]);
 
   const formatTime = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -282,7 +299,14 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 </p>
                 <h2 className="font-storybook text-4xl text-[#e9e6f4]">{executed.name}</h2>
                 <div className="pt-1">
-                  <RoleSummaryBadge roleId={executed.role} />
+                  {hideDeadRoles && !ROLES[executed.role].publicFromStart ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/75">
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Peran Dirahasiakan</span>
+                    </span>
+                  ) : (
+                    <RoleSummaryBadge roleId={executed.role} />
+                  )}
                 </div>
                 {voteResult.decidedByKepalaDesa && (
                   <p className="text-xs text-[#fde68a] pt-1">
@@ -318,7 +342,14 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                           <strong>{p.name}</strong> ikut gugur (
                           {d.cause === 'patah_hati' ? 'patah hati' : d.cause})
                         </span>
-                        <RoleSummaryBadge roleId={p.role} />
+                        {hideDeadRoles && !ROLES[p.role].publicFromStart ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70">
+                            <EyeOff className="w-3 h-3" />
+                            <span>Dirahasiakan</span>
+                          </span>
+                        ) : (
+                          <RoleSummaryBadge roleId={p.role} />
+                        )}
                       </div>
                     );
                   })}
@@ -529,7 +560,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                   {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                   <span>{timerRunning ? 'Jeda' : 'Mulai Timer'}</span>
                 </button>
-                {[60, 90, 120].map((preset) => (
+                {[45, 60, 90, 120].map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -537,18 +568,22 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                       setTimerRunning(false);
                       setSecondsLeft(preset);
                     }}
-                    className="min-h-[40px] px-3 rounded-xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/65 text-xs text-[#e9e6f4]/80 hover:border-[#e9e6f4]/40 cursor-pointer"
+                    className={`min-h-[40px] px-3 rounded-xl border text-xs cursor-pointer ${
+                      secondsLeft === preset
+                        ? 'border-[#f0b45a]/65 bg-[#f0b45a]/15 text-[#fde68a]'
+                        : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/65 text-[#e9e6f4]/80 hover:border-[#e9e6f4]/40'
+                    }`}
                   >
-                    {preset}d
+                    {preset === 60 ? '1 mnt' : `${preset}d`}
                   </button>
                 ))}
                 <button
                   type="button"
                   onClick={() => {
                     setTimerRunning(false);
-                    setSecondsLeft(90);
+                    setSecondsLeft(60);
                   }}
-                  aria-label="Reset timer"
+                  aria-label="Reset timer ke 1 menit"
                   className="w-10 h-10 rounded-xl border border-[#e9e6f4]/15 bg-[#0b0a1a]/65 flex items-center justify-center text-[#e9e6f4]/70 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -679,9 +714,21 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
           <span className="uppercase tracking-widest text-[#f0b45a] font-semibold">
             Suara Rahasia ({voterIdx + 1}/{alivePlayers.length})
           </span>
-          <span className="inline-flex items-center gap-1 text-[#e9e6f4]/65">
-            <Lock className="w-3.5 h-3.5" /> Privat
-          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded-lg border font-mono text-xs tabular-nums inline-flex items-center gap-1 ${
+                voteSecondsLeft <= 10
+                  ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
+                  : 'border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#fde68a]'
+              }`}
+            >
+              <Clock className="w-3 h-3" />
+              {voteSecondsLeft}d
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#e9e6f4]/65">
+              <Lock className="w-3.5 h-3.5" /> Privat
+            </span>
+          </div>
         </div>
 
         <h2 className="font-storybook text-3xl text-[#e9e6f4]">

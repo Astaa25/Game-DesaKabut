@@ -19,7 +19,7 @@ import {
   getAliveWolves,
   getUnprotectedWolfVictims,
   getWerewolfTargetCount,
-  inspectAsPeramal,
+  inspectRoleAsPeramal,
 } from '../engine/gameEngine';
 import { narrator, type VoiceProfile } from '../engine/narrator';
 import {
@@ -30,7 +30,12 @@ import {
 import { isWolfPackRole, ROLES } from '../engine/roles';
 import type { GameState, NightActions, NightStepId } from '../engine/types';
 import type { AtmosphereMood } from '../components/AtmosphereBackground';
-import { RoleIcon, RoleSummaryBadge } from '../components/RoleVisuals';
+import {
+  getTeamBadgeClass,
+  getTeamLabel,
+  RoleIcon,
+  RoleSummaryBadge,
+} from '../components/RoleVisuals';
 
 interface NightScreenProps {
   gameState: GameState;
@@ -550,44 +555,69 @@ export const NightScreen: React.FC<NightScreenProps> = ({
     );
   }
 
-  // Sub-phase C: Seer inspection result screen
+  // Sub-phase C: Seer inspection result screen (exact role!)
   if (subPhase === 'seer-result' && seerCheckedId) {
     const inspected = alivePlayers.find((p) => p.id === seerCheckedId);
-    const isWolf = inspectAsPeramal(gameState, seerCheckedId);
+    const exactRoleId = inspectRoleAsPeramal(gameState, seerCheckedId);
+    const roleDef = exactRoleId ? ROLES[exactRoleId] : null;
 
     return (
       <div className="max-w-lg mx-auto px-4 py-6 min-h-dvh flex flex-col justify-center anim-mist-wipe">
         <div
-          className={`rounded-3xl border-2 p-7 text-center space-y-5 bg-[#0b0a1a]/90 backdrop-blur-md shadow-2xl ${
-            isWolf ? 'border-[#c2284b]' : 'border-[#2dd4bf]'
-          }`}
+          className="rounded-3xl border-2 p-7 text-center space-y-5 bg-[#0b0a1a]/92 backdrop-blur-md shadow-2xl"
+          style={{
+            borderColor: roleDef ? `${roleDef.accentHex}cc` : '#a78bfa',
+            boxShadow: roleDef ? `0 0 36px ${roleDef.accentHex}33` : undefined,
+          }}
         >
           <div
-            className={`w-16 h-16 mx-auto rounded-2xl flex items-center justify-center ${
-              isWolf ? 'bg-[#c2284b]/25 text-[#fda4af]' : 'bg-[#2dd4bf]/20 text-[#5eead4]'
-            }`}
+            className="w-16 h-16 mx-auto rounded-2xl border-2 flex items-center justify-center"
+            style={
+              roleDef
+                ? {
+                    backgroundColor: roleDef.badgeBg,
+                    borderColor: `${roleDef.accentHex}88`,
+                    color: roleDef.accentHex,
+                  }
+                : undefined
+            }
           >
-            <Eye className="w-8 h-8" />
+            {exactRoleId ? (
+              <RoleIcon roleId={exactRoleId} className="w-8 h-8" />
+            ) : (
+              <Eye className="w-8 h-8" />
+            )}
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <p className="text-xs uppercase tracking-widest text-[#e9e6f4]/65">
               Hasil Terawangan Peramal
             </p>
             <h3 className="font-storybook text-3xl text-[#e9e6f4]">{inspected?.name}</h3>
-            <div
-              className={`inline-block mt-2 px-4 py-1.5 rounded-full text-sm font-bold border ${
-                isWolf
-                  ? 'border-[#c2284b] bg-[#c2284b]/25 text-[#fecdd3]'
-                  : 'border-[#2dd4bf]/70 bg-[#2dd4bf]/15 text-[#99f6e4]'
-              }`}
-            >
-              {isWolf ? 'WEREWOLF!' : 'BUKAN WEREWOLF'}
-            </div>
+            {roleDef && (
+              <>
+                <div className="pt-1 flex flex-col items-center gap-2">
+                  <span
+                    className="font-storybook text-4xl tracking-wide"
+                    style={{ color: roleDef.accentHex }}
+                  >
+                    {roleDef.name}
+                  </span>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border ${getTeamBadgeClass(
+                      roleDef.team
+                    )}`}
+                  >
+                    {getTeamLabel(roleDef.team)}
+                  </span>
+                </div>
+                <p className="text-xs text-[#e9e6f4]/80 pt-1">{roleDef.shortDesc}</p>
+              </>
+            )}
           </div>
 
-          <p className="text-xs text-[#e9e6f4]/70">
-            Ingat hasil ini baik-baik, lalu tutup matamu sebelum menekan tombol di bawah.
+          <p className="text-xs text-[#e9e6f4]/65">
+            Ingat peran pastinya baik-baik, lalu tutup matamu sebelum menekan tombol di bawah.
           </p>
 
           <button

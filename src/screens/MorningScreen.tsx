@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Crown,
+  EyeOff,
   Heart,
   Skull,
   Sun,
@@ -26,6 +27,7 @@ interface MorningScreenProps {
   soundEnabled: boolean;
   humanNarrator: boolean;
   fastMode: boolean;
+  hideDeadRoles: boolean;
   voiceProfile: VoiceProfile;
   browserVoiceURI: string;
   onHunterShoot: (hunterId: string, targetId: string) => void;
@@ -41,6 +43,7 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
   soundEnabled,
   humanNarrator,
   fastMode,
+  hideDeadRoles,
   voiceProfile,
   browserVoiceURI,
   onHunterShoot,
@@ -82,6 +85,13 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
 
   const victimNamesText = useMemo(() => {
     if (nightDeaths.length === 0) return '';
+    if (hideDeadRoles) {
+      const names = nightDeaths
+        .map((d) => gameState.players.find((pl) => pl.id === d.playerId)?.name)
+        .filter(Boolean)
+        .join(' dan ');
+      return `Semalam, warga yang gugur adalah ${names}. Perannya tetap menjadi rahasia kabut.`;
+    }
     const victims = nightDeaths
       .map((d) => {
         const p = gameState.players.find((pl) => pl.id === d.playerId);
@@ -90,7 +100,7 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
       .filter(Boolean)
       .join('; dan ');
     return `Semalam, warga yang gugur adalah ${victims}.`;
-  }, [nightDeaths, gameState.players]);
+  }, [nightDeaths, gameState.players, hideDeadRoles]);
 
   const displayMorningLine =
     nightDeaths.length === 0
@@ -185,7 +195,14 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
                         </div>
                       </div>
                     </div>
-                    <RoleSummaryBadge roleId={p.role} />
+                    {hideDeadRoles && !ROLES[p.role].publicFromStart ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70 shrink-0">
+                        <EyeOff className="w-3 h-3" />
+                        <span>Dirahasiakan</span>
+                      </span>
+                    ) : (
+                      <RoleSummaryBadge roleId={p.role} />
+                    )}
                   </div>
                 );
               })}

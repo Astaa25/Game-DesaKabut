@@ -102,6 +102,7 @@ export const App: React.FC = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [humanNarrator, setHumanNarrator] = useState(false);
   const [fastMode, setFastMode] = useState(false);
+  const [hideDeadRoles, setHideDeadRoles] = useState(false);
   const [voiceProfile, setVoiceProfile] = useState<VoiceProfile>(() => narrator.getProfile());
   const [browserVoiceURI, setBrowserVoiceURI] = useState<string>(() =>
     narrator.getBrowserVoiceURI()
@@ -496,10 +497,12 @@ export const App: React.FC = () => {
             playerCount={playerCount}
             humanNarrator={humanNarrator}
             fastMode={fastMode}
+            hideDeadRoles={hideDeadRoles}
             voiceProfile={voiceProfile}
             onChangeCount={handleChangeCount}
             onToggleHumanNarrator={() => setHumanNarrator((v) => !v)}
             onToggleFastMode={() => setFastMode((v) => !v)}
+            onToggleHideDeadRoles={() => setHideDeadRoles((v) => !v)}
             onOpenVoiceSettings={() => setVoiceModalOpen(true)}
             onBack={() => setScreen('home')}
             onNext={() => setScreen('setup-roles')}
@@ -562,6 +565,7 @@ export const App: React.FC = () => {
             soundEnabled={soundEnabled}
             humanNarrator={humanNarrator}
             fastMode={fastMode}
+            hideDeadRoles={hideDeadRoles}
             voiceProfile={voiceProfile}
             browserVoiceURI={browserVoiceURI}
             onHunterShoot={handleMorningHunterShot}
@@ -584,6 +588,7 @@ export const App: React.FC = () => {
             soundEnabled={soundEnabled}
             humanNarrator={humanNarrator}
             fastMode={fastMode}
+            hideDeadRoles={hideDeadRoles}
             voiceProfile={voiceProfile}
             browserVoiceURI={browserVoiceURI}
             onSubmitVote={handleSubmitVote}

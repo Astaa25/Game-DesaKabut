@@ -393,7 +393,7 @@ async function finalizeNight(db: DbWriter, room: RoomDoc): Promise<void> {
   };
 
   const now = Date.now();
-  const discussionSeconds = Number(room.discussionSeconds) || 90;
+  const discussionSeconds = Number(room.discussionSeconds) || 60;
 
   await db.patch(room._id, {
     status: 'morning',
@@ -511,7 +511,8 @@ export const createRoom = mutation({
       round: 1,
       composition: getRecommendedComposition(MIN_PLAYERS),
       voiceMode: 'all',
-      discussionSeconds: 90,
+      hideDeadRoles: false,
+      discussionSeconds: 60,
       nightActionSeconds: 45,
       votingSeconds: 45,
       remainingDeck: [],
@@ -744,6 +745,7 @@ export const updateLobbySettings = mutation({
     voiceMode: v.optional(
       v.union(v.literal('all'), v.literal('host_only'), v.literal('off'))
     ),
+    hideDeadRoles: v.optional(v.boolean()),
     discussionSeconds: v.optional(v.number()),
     nightActionSeconds: v.optional(v.number()),
     votingSeconds: v.optional(v.number()),
@@ -770,6 +772,7 @@ export const updateLobbySettings = mutation({
     }
 
     if (args.voiceMode) patch.voiceMode = args.voiceMode;
+    if (args.hideDeadRoles !== undefined) patch.hideDeadRoles = args.hideDeadRoles;
     if (args.discussionSeconds) {
       patch.discussionSeconds = Math.min(300, Math.max(30, args.discussionSeconds));
     }
@@ -1427,14 +1430,17 @@ export const getRoomView = query({
 
     const votedSet = new Set(roundBallots.map((b) => String(b.sessionId)));
 
-    // Public player list — NEVER reveals live secret roles!
+    const hideDeadRoles = Boolean(room.hideDeadRoles);
+
+    // Public player list — NEVER reveals live secret roles (or dead roles when hideDeadRoles is ON)!
     const publicPlayers: OnlinePlayerPublic[] = roomPlayers.map((rp) => {
       const enginePlayer = state?.players.find((p) => p.id === rp.playerEngineId) ?? null;
       const alive = enginePlayer ? enginePlayer.alive : true;
       const isRevealed =
         status === 'ended' ||
         (enginePlayer !== null &&
-          (!enginePlayer.alive || ROLES[enginePlayer.role].publicFromStart === true));
+          (ROLES[enginePlayer.role].publicFromStart === true ||
+            (!enginePlayer.alive && !hideDeadRoles)));
 
       return {
         sessionId: String(rp.sessionId),
@@ -1523,6 +1529,8 @@ export const getRoomView = query({
         if (target) {
           peramalResult = {
             targetName: target.name,
+            role: target.role,
+            team: target.team,
             isWolf: inspectAsPeramal(state, tid),
           };
         }
@@ -1645,13 +1653,20 @@ export const getRoomView = query({
         isMine: rp.sessionId === args.sessionId,
       }));
 
+    const rawVoteSummary = (room.publicVoteSummary as OnlineVotePublic | null) ?? null;
+    const sanitizedVoteSummary: OnlineVotePublic | null =
+      rawVoteSummary && hideDeadRoles && status !== 'ended'
+        ? { ...rawVoteSummary, executedRole: null }
+        : rawVoteSummary;
+
     return {
       code: String(room.code),
       status,
       round: Number(room.round),
       composition: room.composition as RoleComposition,
       voiceMode: room.voiceMode as OnlineVoiceMode,
-      discussionSeconds: Number(room.discussionSeconds) || 90,
+      hideDeadRoles,
+      discussionSeconds: Number(room.discussionSeconds) || 60,
       nightActionSeconds: Number(room.nightActionSeconds) || 45,
       votingSeconds: Number(room.votingSeconds) || 45,
       phaseEndsAt: room.phaseEndsAt ? Number(room.phaseEndsAt) : null,
@@ -1670,7 +1685,7 @@ export const getRoomView = query({
         totalAlive: aliveCount,
       },
       morningSummary: (room.publicMorningSummary as OnlineMorningPublic | null) ?? null,
-      voteSummary: (room.publicVoteSummary as OnlineVotePublic | null) ?? null,
+      voteSummary: sanitizedVoteSummary,
       winner: state?.winner ?? null,
       history: status === 'ended' && state ? state.history : [],
       loversRevealed: status === 'ended' && state ? state.lovers : null,

@@ -112,7 +112,16 @@ export function getActiveNightSteps(state: GameState): NightStepId[] {
 }
 
 /**
- * Helper to inspect a player as Peramal (PRD 7.1: "werewolf" atau "bukan werewolf").
+ * Inspects a player as Peramal — reveals their exact current RoleId.
+ */
+export function inspectRoleAsPeramal(state: GameState, targetId: string): RoleId | null {
+  const target = getPlayerById(state, targetId);
+  if (!target) return null;
+  return target.role;
+}
+
+/**
+ * Helper to check if inspected player belongs to the werewolf pack.
  */
 export function inspectAsPeramal(state: GameState, targetId: string): boolean {
   const target = getPlayerById(state, targetId);

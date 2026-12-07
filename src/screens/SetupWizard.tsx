@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  EyeOff,
   Headphones,
   Mic,
   Minus,
@@ -81,10 +82,12 @@ interface SetupCountScreenProps {
   playerCount: number;
   humanNarrator: boolean;
   fastMode: boolean;
+  hideDeadRoles: boolean;
   voiceProfile: VoiceProfile;
   onChangeCount: (count: number) => void;
   onToggleHumanNarrator: () => void;
   onToggleFastMode: () => void;
+  onToggleHideDeadRoles: () => void;
   onOpenVoiceSettings: () => void;
   onBack: () => void;
   onNext: () => void;
@@ -94,10 +97,12 @@ export const SetupCountScreen: React.FC<SetupCountScreenProps> = ({
   playerCount,
   humanNarrator,
   fastMode,
+  hideDeadRoles,
   voiceProfile,
   onChangeCount,
   onToggleHumanNarrator,
   onToggleFastMode,
+  onToggleHideDeadRoles,
   onOpenVoiceSettings,
   onBack,
   onNext,
@@ -241,6 +246,41 @@ export const SetupCountScreen: React.FC<SetupCountScreenProps> = ({
               <span
                 className={`block w-5 h-5 rounded-full bg-[#0b0a1a] transition-transform ${
                   humanNarrator ? 'translate-x-5' : 'translate-x-0 bg-[#e9e6f4]'
+                }`}
+              />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hideDeadRoles}
+            onClick={onToggleHideDeadRoles}
+            className="w-full min-h-[64px] p-4 flex items-center justify-between gap-3 text-left cursor-pointer"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#2a1650]/80 border border-[#e9e6f4]/15 flex items-center justify-center shrink-0">
+                <EyeOff className="w-5 h-5 text-[#f0b45a]" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#e9e6f4]">
+                  Sembunyikan Peran yang Mati
+                </div>
+                <div className="text-xs text-[#e9e6f4]/70">
+                  {hideDeadRoles
+                    ? 'Aktif — peran korban & eksekusi dirahasiakan sampai game berakhir'
+                    : 'Mati (default) — peran pemain yang gugur langsung diumumkan'}
+                </div>
+              </div>
+            </div>
+            <span
+              className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${
+                hideDeadRoles ? 'bg-[#f0b45a]' : 'bg-[#2a1650] border border-[#e9e6f4]/25'
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-[#0b0a1a] transition-transform ${
+                  hideDeadRoles ? 'translate-x-5' : 'translate-x-0 bg-[#e9e6f4]'
                 }`}
               />
             </span>

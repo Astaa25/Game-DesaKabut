@@ -120,6 +120,7 @@ export const convexApi = {
         composition?: RoleComposition;
         autoRecommend?: boolean;
         voiceMode?: OnlineVoiceMode;
+        hideDeadRoles?: boolean;
         discussionSeconds?: number;
         nightActionSeconds?: number;
         votingSeconds?: number;

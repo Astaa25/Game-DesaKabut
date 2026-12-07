@@ -98,7 +98,7 @@ export interface OnlinePrivateMe {
   wolfChat: OnlineWolfChatMessage[];
   myWolfDraftTargets: string[];
   myWolfDraftAlfaConvert: boolean;
-  peramalResult: { targetName: string; isWolf: boolean } | null;
+  peramalResult: { targetName: string; role: RoleId; team: Team; isWolf: boolean } | null;
   witchHealUsed: boolean;
   witchPoisonUsed: boolean;
   witchThreatenedVictims: Array<{ playerId: string; name: string }>;
@@ -138,6 +138,7 @@ export interface OnlineRoomView {
   round: number;
   composition: RoleComposition;
   voiceMode: OnlineVoiceMode;
+  hideDeadRoles: boolean;
   discussionSeconds: number;
   nightActionSeconds: number;
   votingSeconds: number;
