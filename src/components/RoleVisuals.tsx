@@ -154,3 +154,24 @@ export const RoleSummaryBadge: React.FC<{ roleId: RoleId }> = ({ roleId }) => {
   );
 };
 
+/**
+ * Displays ONLY a player's faction (Tim Warga / Tim Werewolf / Tim Netral)
+ * while keeping their exact secret role hidden when they die mid-game.
+ */
+export const TeamFactionBadge: React.FC<{ team: Team }> = ({ team }) => (
+  <span
+    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border shrink-0 ${getTeamBadgeClass(
+      team
+    )}`}
+  >
+    {team === 'werewolf' ? (
+      <Flame className="w-3.5 h-3.5" />
+    ) : team === 'netral' ? (
+      <Sparkles className="w-3.5 h-3.5" />
+    ) : (
+      <Shield className="w-3.5 h-3.5" />
+    )}
+    <span>{getTeamLabel(team)}</span>
+  </span>
+);
+

@@ -501,6 +501,7 @@ async function finalizeVoting(db: DbWriter, room: RoomDoc): Promise<void> {
     executedPlayerId: executed?.id ?? null,
     executedName: executed?.name ?? null,
     executedRole: executed?.role ?? null,
+    executedTeam: executed?.team ?? null,
     isTie: res.isTie,
     decidedByKepalaDesa: res.decidedByKepalaDesa,
     deaths: res.deaths,
@@ -1361,6 +1362,7 @@ export const submitKepalaDesaTieBreak = mutation({
       executedPlayerId: executed?.id ?? null,
       executedName: executed?.name ?? null,
       executedRole: executed?.role ?? null,
+      executedTeam: executed?.team ?? null,
       isTie: res.isTie,
       decidedByKepalaDesa: res.decidedByKepalaDesa,
       deaths: res.deaths,
@@ -1568,15 +1570,17 @@ export const getRoomView = query({
 
     const hideDeadRoles = Boolean(room.hideDeadRoles);
 
-    // Public player list — NEVER reveals live secret roles (or dead roles when hideDeadRoles is ON)!
+    // Public player list — NEVER leaks exact secret roles mid-game!
+    // Dead players reveal ONLY their faction (revealedTeam) unless hideDeadRoles hides faction too.
     const publicPlayers: OnlinePlayerPublic[] = roomPlayers.map((rp) => {
       const enginePlayer = state?.players.find((p) => p.id === rp.playerEngineId) ?? null;
       const alive = enginePlayer ? enginePlayer.alive : true;
-      const isRevealed =
+      const isExactRoleRevealed =
         status === 'ended' ||
-        (enginePlayer !== null &&
-          (ROLES[enginePlayer.role].publicFromStart === true ||
-            (!enginePlayer.alive && !hideDeadRoles)));
+        (enginePlayer !== null && ROLES[enginePlayer.role].publicFromStart === true);
+      const isTeamRevealed =
+        isExactRoleRevealed ||
+        (enginePlayer !== null && !enginePlayer.alive && !hideDeadRoles);
 
       return {
         sessionId: String(rp.sessionId),
@@ -1587,7 +1591,8 @@ export const getRoomView = query({
         pickedCard: Boolean(rp.pickedCard),
         connected: now - Number(rp.lastSeenAt) < DISCONNECT_THRESHOLD_MS,
         alive,
-        revealedRole: isRevealed && enginePlayer ? enginePlayer.role : null,
+        revealedRole: isExactRoleRevealed && enginePlayer ? enginePlayer.role : null,
+        revealedTeam: isTeamRevealed && enginePlayer ? enginePlayer.team : null,
         originalRole:
           status === 'ended' && enginePlayer ? enginePlayer.originalRole : null,
         diedOnRound: enginePlayer?.diedOnRound ?? null,
@@ -1817,10 +1822,19 @@ export const getRoomView = query({
       }));
 
     const rawVoteSummary = (room.publicVoteSummary as OnlineVotePublic | null) ?? null;
-    const sanitizedVoteSummary: OnlineVotePublic | null =
-      rawVoteSummary && hideDeadRoles && status !== 'ended'
-        ? { ...rawVoteSummary, executedRole: null }
-        : rawVoteSummary;
+    const derivedExecutedTeam =
+      rawVoteSummary?.executedTeam ??
+      (rawVoteSummary?.executedRole ? ROLES[rawVoteSummary.executedRole].team : null);
+    const sanitizedVoteSummary: OnlineVotePublic | null = rawVoteSummary
+      ? status === 'ended'
+        ? { ...rawVoteSummary, executedTeam: derivedExecutedTeam }
+        : {
+            ...rawVoteSummary,
+            // Mid-game: NEVER reveal exact secret role of executed player — show ONLY faction!
+            executedRole: null,
+            executedTeam: hideDeadRoles ? null : derivedExecutedTeam,
+          }
+      : null;
 
     return {
       code: String(room.code),

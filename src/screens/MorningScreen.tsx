@@ -14,9 +14,8 @@ import {
 import { getAlivePlayers } from '../engine/gameEngine';
 import { narrator, type VoiceProfile } from '../engine/narrator';
 import { GENERAL_SCRIPTS, pickScriptEntry } from '../engine/narratorScripts';
-import { ROLES } from '../engine/roles';
 import type { DeathRecord, GameState, NightEventLog } from '../engine/types';
-import { RoleSummaryBadge } from '../components/RoleVisuals';
+import { getTeamLabel, TeamFactionBadge } from '../components/RoleVisuals';
 import { KillDeathOverlay, type KillDeathKind } from '../components/KillDeathEffects';
 
 interface MorningScreenProps {
@@ -90,16 +89,16 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
         .map((d) => gameState.players.find((pl) => pl.id === d.playerId)?.name)
         .filter(Boolean)
         .join(' dan ');
-      return `Semalam, warga yang gugur adalah ${names}. Perannya tetap menjadi rahasia kabut.`;
+      return `Semalam, warga yang gugur adalah ${names}. Peran dan fraksinya tetap menjadi rahasia kabut.`;
     }
     const victims = nightDeaths
       .map((d) => {
         const p = gameState.players.find((pl) => pl.id === d.playerId);
-        return p ? `${p.name}, yang ternyata adalah ${ROLES[p.role].name}` : '';
+        return p ? `${p.name}, dari ${getTeamLabel(p.team)}` : '';
       })
       .filter(Boolean)
       .join('; dan ');
-    return `Semalam, warga yang gugur adalah ${victims}.`;
+    return `Semalam, warga yang gugur adalah ${victims}. Peran aslinya tetap dirahasiakan.`;
   }, [nightDeaths, gameState.players, hideDeadRoles]);
 
   const displayMorningLine =
@@ -195,13 +194,13 @@ export const MorningScreen: React.FC<MorningScreenProps> = ({
                         </div>
                       </div>
                     </div>
-                    {hideDeadRoles && !ROLES[p.role].publicFromStart ? (
+                    {hideDeadRoles ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70 shrink-0">
                         <EyeOff className="w-3 h-3" />
                         <span>Dirahasiakan</span>
                       </span>
                     ) : (
-                      <RoleSummaryBadge roleId={p.role} />
+                      <TeamFactionBadge team={p.team} />
                     )}
                   </div>
                 );

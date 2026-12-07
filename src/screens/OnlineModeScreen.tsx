@@ -54,6 +54,7 @@ import {
   getTeamLabel,
   RoleIcon,
   RoleSummaryBadge,
+  TeamFactionBadge,
 } from '../components/RoleVisuals';
 import {
   getRoleControlStatus,
@@ -1188,9 +1189,9 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               )}
             </div>
 
-            {/* Hide Dead Roles */}
+            {/* Dead Player Info (Default: Fraksi Saja, exact role hidden!) */}
             <div className="rounded-2xl border border-[#e9e6f4]/12 bg-[#2a1650]/45 p-3 space-y-1.5">
-              <div className="text-[#e9e6f4]/70 font-medium">Peran Pemain Mati</div>
+              <div className="text-[#e9e6f4]/70 font-medium">Info Pemain Mati</div>
               {me.isHost ? (
                 <div className="flex flex-wrap gap-1">
                   <button
@@ -1206,7 +1207,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                         : 'border-[#e9e6f4]/15 bg-[#0b0a1a]/70 text-[#e9e6f4]/75'
                     }`}
                   >
-                    Terbuka
+                    Fraksi Saja
                   </button>
                   <button
                     type="button"
@@ -1227,7 +1228,7 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                 </div>
               ) : (
                 <div className="text-sm font-semibold text-[#f0b45a]">
-                  {room.hideDeadRoles ? 'Dirahasiakan' : 'Diumumkan'}
+                  {room.hideDeadRoles ? 'Dirahasiakan Penuh' : 'Fraksi Saja'}
                 </div>
               )}
             </div>
@@ -2424,8 +2425,8 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
               {deaths.length === 0
                 ? 'Semalam berlalu dengan tenang. Tidak ada warga yang gugur.'
                 : room.hideDeadRoles
-                  ? 'Berikut warga Desa Kabut yang gugur semalam (peran dirahasiakan):'
-                  : 'Berikut warga Desa Kabut yang gugur semalam beserta perannya:'}
+                  ? 'Berikut warga Desa Kabut yang gugur semalam (peran & fraksi dirahasiakan):'
+                  : 'Berikut warga Desa Kabut yang gugur semalam (hanya fraksi yang ditampilkan, peran asli dirahasiakan):'}
             </p>
 
             {deaths.length > 0 && (
@@ -2445,8 +2446,8 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                           {p.name}
                         </span>
                       </div>
-                      {p.revealedRole ? (
-                        <RoleSummaryBadge roleId={p.revealedRole} />
+                      {p.revealedTeam ? (
+                        <TeamFactionBadge team={p.revealedTeam} />
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70 shrink-0">
                           <EyeOff className="w-3 h-3" />
@@ -2960,12 +2961,19 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                   Suara Terbanyak — Dieksekusi
                 </p>
                 <h2 className="font-storybook text-4xl text-[#e9e6f4]">{vs.executedName}</h2>
-                {vs.executedRole ? (
-                  <RoleSummaryBadge roleId={vs.executedRole} />
+                {vs.executedTeam ? (
+                  <div className="space-y-1.5">
+                    <div>
+                      <TeamFactionBadge team={vs.executedTeam} />
+                    </div>
+                    <p className="text-[11px] text-[#e9e6f4]/55">
+                      Peran asli dirahasiakan hingga akhir permainan
+                    </p>
+                  </div>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/75">
                     <EyeOff className="w-3.5 h-3.5" />
-                    <span>Peran Dirahasiakan</span>
+                    <span>Fraksi &amp; Peran Dirahasiakan</span>
                   </span>
                 )}
                 {vs.decidedByKepalaDesa && (
@@ -2984,6 +2992,41 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
                   Tidak ada warga yang dieksekusi pada hari ke-{room.round}.
                 </p>
               </>
+            )}
+
+            {vs && vs.deaths.length > 1 && (
+              <div className="space-y-2 pt-2 text-left">
+                {vs.deaths
+                  .filter((d) => d.playerId !== vs.executedPlayerId)
+                  .map((d) => {
+                    const p = room.players.find((pl) => pl.playerId === d.playerId);
+                    if (!p) return null;
+                    return (
+                      <div
+                        key={`${d.playerId}-${d.cause}`}
+                        className="rounded-2xl border border-[#f472b6]/45 bg-[#f472b6]/14 p-3 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-[#fbcfe8] truncate">
+                          <strong>{p.name}</strong> ikut gugur (
+                          {d.cause === 'patah_hati'
+                            ? 'patah hati'
+                            : d.cause === 'pemburu'
+                              ? 'tembakan Pemburu'
+                              : d.cause}
+                          )
+                        </span>
+                        {p.revealedTeam ? (
+                          <TeamFactionBadge team={p.revealedTeam} />
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70 shrink-0">
+                            <EyeOff className="w-3 h-3" />
+                            <span>Dirahasiakan</span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
             )}
           </section>
 

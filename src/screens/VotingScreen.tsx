@@ -16,11 +16,10 @@ import {
 import { getAlivePlayers } from '../engine/gameEngine';
 import { narrator, type VoiceProfile } from '../engine/narrator';
 import { GENERAL_SCRIPTS, pickScriptEntry } from '../engine/narratorScripts';
-import { ROLES } from '../engine/roles';
 import { soundEngine } from '../engine/soundEffects';
 import type { GameState, VoteResolutionResult } from '../engine/types';
 import { WaitingMoonPips } from '../components/LoadingOverlays';
-import { RoleSummaryBadge } from '../components/RoleVisuals';
+import { getTeamLabel, TeamFactionBadge } from '../components/RoleVisuals';
 import { KillDeathOverlay, type KillDeathKind } from '../components/KillDeathEffects';
 
 export interface SecretVoteSummary {
@@ -142,10 +141,9 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     if (voteResult.executedPlayerId) {
       const target = gameState.players.find((p) => p.id === voteResult.executedPlayerId);
       if (target) {
-        const tail =
-          hideDeadRoles && !ROLES[target.role].publicFromStart
-            ? `${target.name} dieksekusi oleh warga. Perannya tetap menjadi rahasia kabut.`
-            : `${target.name} dieksekusi, dan ternyata ia adalah ${ROLES[target.role].name}.`;
+        const tail = hideDeadRoles
+          ? `${target.name} dieksekusi oleh warga. Peran dan fraksinya tetap dirahasiakan.`
+          : `${target.name} dieksekusi, berasal dari ${getTeamLabel(target.team)}.`;
         narrator.speakSequence([GENERAL_SCRIPTS.votingExecutedIntro[0]], {
           ...narratorOpts,
           cue: 'vote-reveal',
@@ -427,14 +425,21 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                   Suara Terbanyak — Dieksekusi
                 </p>
                 <h2 className="font-storybook text-4xl text-[#e9e6f4]">{executed.name}</h2>
-                <div className="pt-1">
-                  {hideDeadRoles && !ROLES[executed.role].publicFromStart ? (
+                <div className="pt-1 space-y-1.5">
+                  {hideDeadRoles ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/75">
                       <EyeOff className="w-3.5 h-3.5" />
-                      <span>Peran Dirahasiakan</span>
+                      <span>Fraksi &amp; Peran Dirahasiakan</span>
                     </span>
                   ) : (
-                    <RoleSummaryBadge roleId={executed.role} />
+                    <>
+                      <div>
+                        <TeamFactionBadge team={executed.team} />
+                      </div>
+                      <p className="text-[11px] text-[#e9e6f4]/55">
+                        Peran asli dirahasiakan hingga akhir permainan
+                      </p>
+                    </>
                   )}
                 </div>
                 {voteResult.decidedByKepalaDesa && (
@@ -471,13 +476,13 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                           <strong>{p.name}</strong> ikut gugur (
                           {d.cause === 'patah_hati' ? 'patah hati' : d.cause})
                         </span>
-                        {hideDeadRoles && !ROLES[p.role].publicFromStart ? (
+                        {hideDeadRoles ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] border border-[#e9e6f4]/20 bg-[#0b0a1a]/70 text-[#e9e6f4]/70">
                             <EyeOff className="w-3 h-3" />
                             <span>Dirahasiakan</span>
                           </span>
                         ) : (
-                          <RoleSummaryBadge roleId={p.role} />
+                          <TeamFactionBadge team={p.team} />
                         )}
                       </div>
                     );

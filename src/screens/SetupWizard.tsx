@@ -326,12 +326,12 @@ export const SetupCountScreen: React.FC<SetupCountScreenProps> = ({
               </div>
               <div>
                 <div className="text-sm font-semibold text-[#e9e6f4]">
-                  Sembunyikan Peran yang Mati
+                  Sembunyikan Fraksi Pemain Mati
                 </div>
                 <div className="text-xs text-[#e9e6f4]/70">
                   {hideDeadRoles
-                    ? 'Aktif — peran korban & eksekusi dirahasiakan sampai game berakhir'
-                    : 'Mati (default) — peran pemain yang gugur langsung diumumkan'}
+                    ? 'Aktif — peran maupun fraksi korban dirahasiakan sampai game berakhir'
+                    : 'Mati (default) — hanya fraksi (Warga/Werewolf/Netral) yang tampil, peran asli tetap rahasia'}
                 </div>
               </div>
             </div>

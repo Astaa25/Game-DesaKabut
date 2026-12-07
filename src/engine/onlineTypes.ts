@@ -28,8 +28,10 @@ export interface OnlinePlayerPublic {
   pickedCard: boolean;
   connected: boolean;
   alive: boolean;
-  /** Only populated when player is dead, Kepala Desa, or game has ended! */
+  /** Only populated for public-from-start roles (Kepala Desa) or when game has ended! */
   revealedRole: RoleId | null;
+  /** Faction shown when a player dies mid-game (unless hideDeadRoles hides faction too) or at game end */
+  revealedTeam: Team | null;
   originalRole: RoleId | null;
   diedOnRound: number | null;
   hasVoted: boolean;
@@ -134,7 +136,10 @@ export interface OnlineVotePublic {
   round: number;
   executedPlayerId: string | null;
   executedName: string | null;
+  /** Always null mid-game (exact role is hidden); revealed only at game end */
   executedRole: RoleId | null;
+  /** Faction of the executed player (null if hideDeadRoles hides faction too) */
+  executedTeam: Team | null;
   isTie: boolean;
   decidedByKepalaDesa: boolean;
   deaths: DeathRecord[];

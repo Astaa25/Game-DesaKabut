@@ -147,7 +147,7 @@ export const TUTORIAL_SCRIPTS: TutorialStepScript[] = [
     title: 'Fajar & Diskusi Adu Argumen',
     badge: 'Fase Pagi',
     shortGuide:
-      'Pagi hari diumumkan siapa yang gugur semalam (perannya bisa dibuka atau dirahasiakan). Selama timer diskusi berjalan, warga saling bertanya, memberi petunjuk, dan menebak siapa yang berbohong.',
+      'Pagi hari diumumkan siapa yang gugur semalam (hanya fraksinya yang ditampilkan, peran asli tetap rahasia). Selama timer diskusi berjalan, warga saling bertanya, memberi petunjuk, dan menebak siapa yang berbohong.',
     text: 'Begitu pagi datang, desa ngumumin siapa yang gugur semalam. Nah, di sinilah serunya... semua warga yang hidup dikasih waktu buat diskusi, saling tanya, dan nebak siapa yang lagi bohong.',
   },
   {
