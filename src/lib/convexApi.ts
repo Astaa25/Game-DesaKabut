@@ -137,7 +137,7 @@ export const convexApi = {
 
     pickCard: makeFunctionReference<
       'mutation',
-      { code: string; sessionId: string; slotIndex: number },
+      { code: string; sessionId: string; slotIndex?: number },
       void
     >('rooms:pickCard'),
 

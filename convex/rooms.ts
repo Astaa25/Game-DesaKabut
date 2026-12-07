@@ -9,7 +9,7 @@ import {
   type MutationBuilder,
   type QueryBuilder,
 } from 'convex/server';
-import { v, type GenericId } from 'convex/values';
+import { ConvexError, v, type GenericId } from 'convex/values';
 import schema from './schema';
 import {
   clampCompositionToPlayerCount,
@@ -532,7 +532,7 @@ export const createRoom = mutation({
   },
   handler: async (ctx, args) => {
     const cleanName = args.hostName.trim().slice(0, 24);
-    if (!cleanName) throw new Error('Nama tidak boleh kosong.');
+    if (!cleanName) throw new ConvexError('Nama tidak boleh kosong.');
 
     let code = generateRoomCode();
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -581,11 +581,11 @@ export const joinRoom = mutation({
   handler: async (ctx, args) => {
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room) {
-      throw new Error('Room tidak ditemukan. Periksa kembali kode 4 huruf.');
+      throw new ConvexError('Room tidak ditemukan. Periksa kembali kode 4 huruf.');
     }
 
     const cleanName = args.playerName.trim().slice(0, 24);
-    if (!cleanName) throw new Error('Nama tidak boleh kosong.');
+    if (!cleanName) throw new ConvexError('Nama tidak boleh kosong.');
 
     const players = await getRoomPlayers(ctx.db, room._id);
     const now = Date.now();
@@ -636,17 +636,17 @@ export const joinRoom = mutation({
         }
         return { code: String(room.code), reconnected: true };
       }
-      throw new Error('Nama tersebut sudah digunakan pemain lain di room ini.');
+      throw new ConvexError('Nama tersebut sudah digunakan pemain lain di room ini.');
     }
 
     if (room.status !== 'lobby') {
-      throw new Error(
+      throw new ConvexError(
         'Permainan sudah berjalan. Masukkan nama persis seperti sebelumnya untuk menyambung kembali.'
       );
     }
 
     if (players.length >= MAX_PLAYERS) {
-      throw new Error(`Room sudah penuh (maksimal ${MAX_PLAYERS} pemain).`);
+      throw new ConvexError(`Room sudah penuh (maksimal ${MAX_PLAYERS} pemain).`);
     }
 
     await ctx.db.insert('roomPlayers', {
@@ -794,7 +794,7 @@ export const updateLobbySettings = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'lobby') return;
     if (room.hostSessionId !== args.sessionId) {
-      throw new Error('Hanya host yang dapat mengubah setelan lobi.');
+      throw new ConvexError('Hanya host yang dapat mengubah setelan lobi.');
     }
 
     const players = await getRoomPlayers(ctx.db, room._id);
@@ -839,12 +839,12 @@ export const startGame = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'lobby') return;
     if (room.hostSessionId !== args.sessionId) {
-      throw new Error('Hanya host yang dapat memulai permainan.');
+      throw new ConvexError('Hanya host yang dapat memulai permainan.');
     }
 
     const players = await getRoomPlayers(ctx.db, room._id);
     if (players.length < MIN_PLAYERS) {
-      throw new Error(`Minimal ${MIN_PLAYERS} pemain untuk memulai permainan.`);
+      throw new ConvexError(`Minimal ${MIN_PLAYERS} pemain untuk memulai permainan.`);
     }
 
     const comp = clampCompositionToPlayerCount(
@@ -853,7 +853,7 @@ export const startGame = mutation({
     );
     const check = validateComposition(comp, players.length);
     if (!check.valid) {
-      throw new Error(check.errors[0] ?? 'Komposisi peran tidak valid.');
+      throw new ConvexError(check.errors[0] ?? 'Komposisi peran tidak valid.');
     }
 
     const deck = shuffleArray(compositionToDeck(comp));
@@ -885,7 +885,7 @@ export const pickCard = mutation({
   args: {
     code: v.string(),
     sessionId: v.string(),
-    slotIndex: v.number(),
+    slotIndex: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const room = await getRoomByCode(ctx.db, args.code);
@@ -895,21 +895,37 @@ export const pickCard = mutation({
     const me = players.find((p) => p.sessionId === args.sessionId);
     if (!me) return;
     if (me.pickedCard) {
-      throw new Error('Kamu sudah mengambil kartu peranmu.');
+      throw new ConvexError('Kamu sudah mengambil kartu peranmu.');
     }
 
-    if (args.slotIndex < 0 || args.slotIndex >= players.length) {
-      throw new Error('Posisi kartu tidak valid.');
-    }
-
-    // Competitive card-grab check (serializable transaction prevents duplicate picks!)
-    const alreadyTaken = players.find(
-      (p) => p.pickedCard && p.pickedCardSlot === args.slotIndex
+    const takenSlots = new Set(
+      players
+        .filter((p) => p.pickedCard && typeof p.pickedCardSlot === 'number')
+        .map((p) => Number(p.pickedCardSlot))
     );
-    if (alreadyTaken) {
-      throw new Error(
-        `Telat! Kartu itu baru saja direbut oleh ${alreadyTaken.name}. Cepat pilih kartu lain!`
+
+    let resolvedSlot: number;
+    if (typeof args.slotIndex === 'number') {
+      if (args.slotIndex < 0 || args.slotIndex >= players.length) {
+        throw new ConvexError('Posisi kartu tidak valid.');
+      }
+      // Competitive card-grab check (serializable transaction prevents duplicate picks!)
+      const alreadyTaken = players.find(
+        (p) => p.pickedCard && p.pickedCardSlot === args.slotIndex
       );
+      if (alreadyTaken) {
+        throw new ConvexError(
+          `Telat! Kartu itu baru saja direbut oleh ${alreadyTaken.name}. Cepat pilih kartu lain!`
+        );
+      }
+      resolvedSlot = args.slotIndex;
+    } else {
+      // Backward compatibility if a player still has an older cached tab open
+      let freeSlot = 0;
+      while (freeSlot < players.length && takenSlots.has(freeSlot)) {
+        freeSlot += 1;
+      }
+      resolvedSlot = Math.min(freeSlot, Math.max(0, players.length - 1));
     }
 
     const remaining = [...(room.remainingDeck as string[])];
@@ -917,7 +933,7 @@ export const pickCard = mutation({
 
     await ctx.db.patch(me._id, {
       pickedCard: true,
-      pickedCardSlot: args.slotIndex,
+      pickedCardSlot: resolvedSlot,
       assignedRole: drawnRole,
       lastSeenAt: Date.now(),
     });
@@ -938,7 +954,7 @@ export const beginNightFromPicking = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'picking') return;
     if (room.hostSessionId !== args.sessionId) {
-      throw new Error('Menunggu host memulai Malam 1.');
+      throw new ConvexError('Menunggu host memulai Malam 1.');
     }
 
     const players = await getRoomPlayers(ctx.db, room._id);
@@ -947,7 +963,7 @@ export const beginNightFromPicking = mutation({
       (p) => !p.pickedCard && now - Number(p.lastSeenAt) < DISCONNECT_THRESHOLD_MS
     );
     if (unpickedConnected.length > 0) {
-      throw new Error(
+      throw new ConvexError(
         `Belum semua pemain memilih kartu! Masih menunggu ${unpickedConnected.length} pemain lagi.`
       );
     }
@@ -1067,7 +1083,7 @@ export const sendWolfMessage = mutation({
 
     const actor = state.players.find((p) => p.id === meRow.playerEngineId);
     if (!actor || !actor.alive || !isWolfPackRole(actor.role)) {
-      throw new Error('Hanya kawanan Werewolf yang hidup yang bisa berdiskusi di sini.');
+      throw new ConvexError('Hanya kawanan Werewolf yang hidup yang bisa berdiskusi di sini.');
     }
 
     const clean = args.text.trim().slice(0, 160);
@@ -1099,7 +1115,7 @@ export const resolveNightPhase = mutation({
     // Anti-skip: nobody (including host) can force-skip night before timer expires!
     const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : true;
     if (!timerExpired) {
-      throw new Error('Tidak dapat melewati waktu malam sebelum semua peran selesai atau timer habis.');
+      throw new ConvexError('Tidak dapat melewati waktu malam sebelum semua peran selesai atau timer habis.');
     }
 
     await finalizeNight(ctx.db, room);
@@ -1126,7 +1142,7 @@ export const submitHunterShot = mutation({
     const isHost = room.hostSessionId === args.sessionId;
 
     if (!isHunter && !isHost) {
-      throw new Error('Hanya Pemburu yang gugur yang dapat menembak.');
+      throw new ConvexError('Hanya Pemburu yang gugur yang dapat menembak.');
     }
 
     const res = resolveHunterShot(state, hunterId, args.targetPlayerId);
@@ -1182,12 +1198,12 @@ export const startVoting = mutation({
     const state = parseGameState(room);
     if (!state) return;
     if (state.pendingHunterIds.length > 0) {
-      throw new Error('Tunggu Pemburu melepaskan tembakan terakhirnya.');
+      throw new ConvexError('Tunggu Pemburu melepaskan tembakan terakhirnya.');
     }
 
     if (state.winner) {
       if (room.hostSessionId !== args.sessionId) {
-        throw new Error('Menunggu host membuka layar pemenang.');
+        throw new ConvexError('Menunggu host membuka layar pemenang.');
       }
       await ctx.db.patch(room._id, {
         status: 'ended',
@@ -1200,7 +1216,7 @@ export const startVoting = mutation({
     // Anti-skip: discussion timer must finish before voting opens!
     const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : true;
     if (!timerExpired) {
-      throw new Error('Waktu diskusi masih berjalan. Tunggu sampai timer diskusi selesai!');
+      throw new ConvexError('Waktu diskusi masih berjalan. Tunggu sampai timer diskusi selesai!');
     }
 
     const now = Date.now();
@@ -1235,7 +1251,7 @@ export const submitVote = mutation({
     const voter = state.players.find((p) => p.id === meRow.playerEngineId);
     if (!voter || !voter.alive) return;
     if (args.targetPlayerId && args.targetPlayerId === voter.id) {
-      throw new Error('Tidak dapat memilih diri sendiri.');
+      throw new ConvexError('Tidak dapat memilih diri sendiri.');
     }
 
     const now = Date.now();
@@ -1299,7 +1315,7 @@ export const resolveVotePhase = mutation({
     // Anti-skip: nobody (including host) can cut off voting early before timer expires!
     const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : true;
     if (!timerExpired) {
-      throw new Error('Waktu voting masih berjalan. Tunggu sampai semua warga memilih atau timer habis.');
+      throw new ConvexError('Waktu voting masih berjalan. Tunggu sampai semua warga memilih atau timer habis.');
     }
 
     await finalizeVoting(ctx.db, room);
@@ -1326,7 +1342,7 @@ export const submitKepalaDesaTieBreak = mutation({
     const timerExpired = room.phaseEndsAt ? Date.now() >= Number(room.phaseEndsAt) : false;
 
     if (!isKepalaDesa && !timerExpired) {
-      throw new Error('Hanya Kepala Desa yang dapat menentukan hasil seri ini.');
+      throw new ConvexError('Hanya Kepala Desa yang dapat menentukan hasil seri ini.');
     }
 
     const tiedIds = tieData.tiedCandidates.map((c) => c.playerId);
@@ -1375,13 +1391,13 @@ export const startNextNight = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room || room.status !== 'vote_result') return;
     if (room.hostSessionId !== args.sessionId) {
-      throw new Error('Hanya host yang dapat melanjutkan ke malam berikutnya.');
+      throw new ConvexError('Hanya host yang dapat melanjutkan ke malam berikutnya.');
     }
 
     const state = parseGameState(room);
     if (!state) return;
     if (state.pendingHunterIds.length > 0) {
-      throw new Error('Tunggu Pemburu melepaskan tembakan terakhirnya.');
+      throw new ConvexError('Tunggu Pemburu melepaskan tembakan terakhirnya.');
     }
 
     if (state.winner) {
@@ -1418,7 +1434,7 @@ export const restartLobby = mutation({
     const room = await getRoomByCode(ctx.db, args.code);
     if (!room) return;
     if (room.hostSessionId !== args.sessionId) {
-      throw new Error('Hanya host yang dapat mengulang permainan.');
+      throw new ConvexError('Hanya host yang dapat mengulang permainan.');
     }
 
     const players = await getRoomPlayers(ctx.db, room._id);

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import {
   AlertCircle,
   ArrowLeft,
@@ -95,6 +96,26 @@ const WOLF_QUICK_PHRASES = [
   'Ganti target?',
   'Hati-hati Dokter',
 ];
+
+function formatConvexError(err: unknown, fallback: string): string {
+  if (err instanceof ConvexError) {
+    if (typeof err.data === 'string' && err.data.trim()) return err.data;
+    if (err.data && typeof err.data === 'object' && 'message' in err.data) {
+      return String((err.data as { message: unknown }).message);
+    }
+  }
+  if (err instanceof Error && err.message) {
+    const cleaned = err.message
+      .replace(/^\[CONVEX [^\]]+\]\s*/i, '')
+      .replace(/^\[Request ID: [^\]]+\]\s*/i, '')
+      .replace(/^Uncaught (Convex)?Error:\s*/i, '')
+      .trim();
+    if (cleaned && !cleaned.toLowerCase().includes('server error called by client')) {
+      return cleaned;
+    }
+  }
+  return fallback;
+}
 
 function usePhaseCountdown(
   phaseEndsAt: number | null,
@@ -682,8 +703,9 @@ const ConnectedRoomView: React.FC<ConnectedRoomProps> = ({
     try {
       await fn();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Terjadi kendala koneksi.';
-      setErrorBanner(msg);
+      setErrorBanner(
+        formatConvexError(err, 'Terjadi kendala koneksi. Muat ulang halaman lalu coba lagi.')
+      );
     }
   };
 
@@ -3131,7 +3153,7 @@ const OnlineEntryAndRoom: React.FC<OnlineModeScreenProps> = (props) => {
       saveOnlineRoom(res.code);
       setActiveCode(res.code);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat room.');
+      setErrorMsg(formatConvexError(err, 'Gagal membuat room.'));
     } finally {
       setBusyLabel(null);
     }
@@ -3160,7 +3182,7 @@ const OnlineEntryAndRoom: React.FC<OnlineModeScreenProps> = (props) => {
       saveOnlineRoom(res.code);
       setActiveCode(res.code);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal bergabung ke room.');
+      setErrorMsg(formatConvexError(err, 'Gagal bergabung ke room.'));
     } finally {
       setBusyLabel(null);
     }
